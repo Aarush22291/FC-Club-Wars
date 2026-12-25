@@ -1,0 +1,3 @@
+setup:
+  - project: fc-club-wars
+    config: dev

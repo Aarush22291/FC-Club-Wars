@@ -1,0 +1,42 @@
+name: Backend checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: clubwars
+          POSTGRES_PASSWORD: clubwars-test-only
+          POSTGRES_DB: clubwars_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clubwars -d clubwars_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://clubwars:clubwars-test-only@127.0.0.1:5432/clubwars_test
+      DATABASE_URL_UNPOOLED: postgresql://clubwars:clubwars-test-only@127.0.0.1:5432/clubwars_test
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm db:migrate
+      - run: pnpm db:seed
+      - run: pnpm test:integration

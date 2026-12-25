@@ -1,0 +1,104 @@
+# Database
+
+[Schema](../src/db/schema.ts) is the authoritative Drizzle definition. The application uses PostgreSQL on Neon. The three checked-in SQL migrations define the current application-owned tables; Neon Auth manages its own identity and session schema separately.
+
+## Connection and query pattern
+
+[src/db/index.ts](../src/db/index.ts) exposes server-only `getDb()`. It lazily creates a global node-postgres Pool with `max: 5` per process, then returns a Drizzle instance with the schema. Runtime uses `DATABASE_URL`, while [drizzle.config.ts](../drizzle.config.ts) and [provision.ts](../scripts/provision.ts) use `DATABASE_URL_UNPOOLED`. Lazy initialization allows build and unit tests to run without configured service connections.
+
+Drizzle uses camelCase TypeScript properties mapped to snake_case SQL columns. DTOs in [models.ts](../src/contracts/models.ts) are separate from row types such as `typeof teams.$inferSelect`. Use `eq`, `and`, parameterized tagged `sql` and transactions. A managed identity has a text ID; event entities use generated UUIDs. All timestamps are PostgreSQL timestamptz, serialized as ISO strings where exposed.
+
+## Relationships
+
+```mermaid
+erDiagram
+    APP_USERS ||--o| TEAMS : represents
+    TEAMS ||--o{ MEMBERS : owns
+    MEMBERS ||--o{ ROSTER : belongs
+    MEMBERS ||--o{ ATTENDANCE : snapshot
+    TEAMS ||--o{ PAYMENTS : submits
+    APP_USERS ||--o{ JUDGE_ASSIGNMENTS : judges
+    TEAMS ||--o| JUDGE_ASSIGNMENTS : assigned
+    APP_USERS ||--o{ EVALUATIONS : submits
+    TEAMS ||--o{ EVALUATIONS : receives
+    ROUNDS ||--o{ CRITERIA : contains
+    ROUNDS ||--o{ EVALUATIONS : evaluated
+    EVALUATIONS ||--o{ CRITERION_SCORES : contains
+    CRITERIA ||--o{ CRITERION_SCORES : measures
+```
+
+`registration_limits` and singleton `event_settings` are independent operational tables. Reviewer/marker/change actor FKs also point to `app_users` and are omitted in the diagram for readability.
+
+## Schema reference
+
+Columns below use SQL names. All fields are required unless marked nullable; all UUID primary entity IDs default to random UUID. Timestamp defaults of **now** and resource version default **1** apply as noted.
+
+### Identity and teams
+
+| Table | Fields and constraints |
+| --- | --- |
+| `app_users` | `id` text PK (provider ID), `role` app_role, `is_active` boolean default true, `created_at`, `updated_at` default now. |
+| `teams` | `id` UUID PK, `name` text unique by lower(name), `representative_id` text unique FK app_users (restrict), `approval_status` approval_status default PENDING, nullable `approval_reason`, `approval_reviewed_by` FK app_users, `approval_reviewed_at`, `logo_key`, `archived_at`; boolean `constants_locked`, `attendance_day_1_locked`, `attendance_day_2_locked` default false; `version` integer default 1, timestamps `created_at`, `updated_at` default now. |
+| `members` | `id` UUID PK, `team_id` FK teams restrict, `name` text, `version` default 1, `created_at`, `updated_at` default now; unique (team_id,id) for composite FKs. |
+| `roster` | `team_id`, `member_id` UUID, `day` integer; composite PK (team_id,member_id,day), composite FK (team_id,member_id) to members restrict, check day IN (0,1,2), index (team_id,day). Day zero is the shared constant roster. |
+| `payments` | `id` UUID PK, `team_id` FK teams restrict, `evidence_key` text unique, `status` payment_status default PENDING, nullable `reviewed_by` FK app_users, `reviewed_at`, `reason`; `version` default 1, `created_at` default now; indexes (team_id,created_at), status. |
+| `registration_limits` | `key` text PK, `window_start` timestamptz, `count` integer. Stores global and hashed normalized-email attempt buckets. |
+
+Managed `neon_auth."user"` is queried by authorized provisioning/listing for `id`, `name`, `email`. There is no app migration or FK to Neon-managed tables. Role enum is ADMIN/JUDGE/REP; approval enum is PENDING/APPROVED/REJECTED; payment enum is PENDING/VERIFIED/REJECTED. NOT_SUBMITTED is a computed DTO value.
+
+### Event and scoring
+
+| Table | Fields and constraints |
+| --- | --- |
+| `attendance` | `team_id`, `member_id` UUID, `day` integer (1 or 2), `member_name` text snapshot, nullable `status` attendance_status (PRESENT/ABSENT), `marked_by` FK app_users, `marked_at`; composite PK (team_id,member_id,day), composite same-team FK to members restrict, index (day,team_id). Null status projects to UNMARKED. |
+| `event_settings` | `id` integer PK/default 1 with check id=1, `leaderboard_public` boolean default false, `updated_at` default now. Singleton row provides a transaction lock. |
+| `rounds` | `id` UUID PK, `name` text, `order` integer unique, `is_active` boolean default false with partial unique index on true, `version` default 1, nullable `changed_by` FK app_users, `updated_at` default now. |
+| `criteria` | `id` UUID PK, `round_id` FK rounds restrict, `name` text, `max_score_hundredths` positive integer, `order` integer; unique (round_id,id), unique (round_id,order). |
+| `judge_assignments` | `team_id` UUID PK/FK teams restrict, `judge_id` text FK app_users restrict, nullable `assigned_by` FK app_users, `assigned_at` default now, index judge_id. Each team has at most one assigned judge. |
+| `evaluations` | `id` UUID PK, `judge_id` FK app_users restrict, `team_id` FK teams restrict, `round_id` FK rounds restrict, `version` default 1, `submitted_at`, `updated_at` default now; unique (judge_id,team_id,round_id), unique (round_id,id), index (round_id,team_id). |
+| `criterion_scores` | `evaluation_id`, `criterion_id`, `round_id` UUID, `score_hundredths` nonnegative integer; PK (evaluation_id,criterion_id); composite FKs (round_id,evaluation_id) and (round_id,criterion_id) restrict mismatched rounds. |
+
+## Integrity and concurrency
+
+Database constraints backstop unique club/rep registration, correct day values, cross-team membership, one active round, unique assignments and criterion-round references. Some rules necessarily span multiple rows and are enforced by services in transactions, including four constants, four variable members/day, case-insensitive member matching, attendance immutability, approved team eligibility, every criterion exactly once and score maximums. Read [business logic](BUSINESS_LOGIC.md) before modifying these tables directly.
+
+[access.ts](../src/server/services/access.ts) defines the transaction type and helpers.
+
+- `lockActor(tx, actor)` rechecks app role and active flag using a shared lock.
+- `lockTeam(tx, actor, teamId, version?)` locks the actor then team FOR UPDATE, rejects archived or unowned teams, checks approval for reps and version where supplied.
+- `lockEvent(tx, actor)` ensures the singleton exists, locks it FOR UPDATE then checks the actor; used for interdependent event mutations.
+- `bumpTeam` increments the team version and timestamp. `checkVersion` maps mismatch to HTTP 409.
+- `isUniqueViolation` recognizes PostgreSQL 23505 for domain-specific duplicate errors.
+
+For example, roster capacity must be checked inside the same team-locked transaction as the insert; separate count and insert requests would race. Preserve lock order and use the shared transaction when calling helpers.
+
+## Migrations
+
+| Existing migration | Scope |
+| --- | --- |
+| [0000_silly_bastion.sql](../drizzle/0000_silly_bastion.sql) | App roles and teams foundation |
+| [0001_registration_teams.sql](../drizzle/0001_registration_teams.sql) | Registration, members, roster, payments and related team state |
+| [0002_event_operations.sql](../drizzle/0002_event_operations.sql) | Attendance, event settings, rounds, assignments and scores |
+
+Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/) and applied records in `drizzle.__drizzle_migrations`. The final migration inserts the initial private event settings row. Migration files already applied to an environment are immutable history. The [release check](../scripts/release-check.ts) verifies exact SQL hashes and journal ordering.
+
+### Development branch workflow
+
+1. Coordinate with Aarush (schema owner) on the model and migration impact.
+2. Create an isolated Neon branch with branch-appropriate data access, Auth endpoint and storage configuration. Protect production data and use synthetic datasets for development.
+3. Select the dedicated Doppler config and check target branch metadata and role before migration.
+4. Edit `schema.ts`, generate SQL with `pnpm db:generate`, inspect SQL, snapshot and journal for destructive changes and review data migration/backfill.
+5. Apply first to a fresh disposable local database using the direct URL, run seed and integration checks, then apply to the approved development or staging branch using `doppler run -- pnpm db:migrate`.
+6. Review grants for new tables and run preflight on the chosen inactive event environment. Include the schema/change history with the application release.
+
+Neon branch resources require their own connection settings and Auth configuration. Consult [Neon branching](https://neon.com/docs/introduction/branching) and [Neon Auth](https://neon.com/docs/auth/quick-start/nextjs-api-only). The shared development branch already has all three migrations. The default main branch was reserved for approved release in the `club-wars-implementation-plan/phases/P05_P06_INTEGRATION_RELEASE_HANDOFF.md`.
+
+## Runtime database role
+
+[scripts/grant-runtime-role.sql](../scripts/grant-runtime-role.sql) is run by an authorized migration owner after creating a separate LOGIN role without schema owner or neon_superuser membership. It grants only the operations needed on application tables and selects on three managed identity columns. It denies runtime schema creation, role updates and deletion of retained teams, attendance and evaluations. For example, once the authorized role and a direct connection are supplied to psql:
+
+```sh
+psql --set=runtime_role=club_wars_runtime --file=scripts/grant-runtime-role.sql
+```
+
+This example expects psql connection context already established for the correct branch. Apply grants after migrations, and provision the runtime URL separately. The application must still enforce actor access; SQL grants alone cannot implement row-level business authorization. Review [deployment](DEPLOYMENT.md) for operational migration and recovery guidance.
