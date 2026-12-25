@@ -1,4 +1,5 @@
 import "server-only";
+import type { ListPage } from "@/server/http/pagination";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { Me, Payment } from "@/contracts/models";
 import { getDb } from "@/db";
@@ -10,8 +11,17 @@ import {
   objectResponse,
   uploadObject,
 } from "@/server/storage/objects";
-import { bumpTeam, checkVersion, lockTeam } from "./access";
+import {
+  bumpTeam,
+  checkVersion,
+  lockActor,
+  lockTeam,
+  type Reader,
+} from "./access";
 import { logoUrl } from "./teams";
+import { limitBucket, maybePruneRateLimits } from "./rate-limit";
+import { diagnostic } from "@/server/http/diagnostics";
+import { createHash } from "node:crypto";
 
 function paymentDto(
   row: typeof payments.$inferSelect,
@@ -42,9 +52,54 @@ async function deleteUnreferenced(key: string) {
       .from(payments)
       .where(eq(payments.evidenceKey, key));
     if (!logo && !payment) await deleteObject(key);
-  } catch {
-    console.warn("Object cleanup deferred for later reconciliation.");
+  } catch (error) {
+    console.warn("Object cleanup deferred for later reconciliation.", {
+      objectKey: key,
+      ...diagnostic(error),
+    });
   }
+}
+
+async function assertPaymentUploadAllowed(db: Reader, teamId: string) {
+  const [latest] = await db
+    .select({ status: payments.status })
+    .from(payments)
+    .where(eq(payments.teamId, teamId))
+    .orderBy(desc(payments.createdAt), desc(payments.id))
+    .limit(1);
+  if (latest && latest.status !== "REJECTED")
+    throw new ApiError(
+      409,
+      "HISTORY_CONFLICT",
+      "Your current payment evidence is awaiting review or verified.",
+    );
+}
+
+export async function precheckUpload(
+  actor: Me,
+  teamId: string,
+  payment: boolean,
+) {
+  // A short precondition check runs before reading or decoding large bodies.
+  // The eventual write still rechecks everything under lock.
+  await getDb().transaction(async (tx) => {
+    await lockActor(tx, actor);
+    const [team] = await tx.select().from(teams).where(eq(teams.id, teamId));
+    if (!team || team.archivedAt || team.representativeId !== actor.id)
+      throw new ApiError(404, "NOT_FOUND", "Team not found.");
+    if (team.approvalStatus !== "APPROVED")
+      throw new ApiError(
+        403,
+        "APPROVAL_REQUIRED",
+        "Your registration must be approved.",
+      );
+    if (payment) await assertPaymentUploadAllowed(tx, teamId);
+  });
+  await maybePruneRateLimits();
+  await limitBucket(
+    `upload:${createHash("sha256").update(actor.id).digest("hex")}`,
+    20,
+  );
 }
 
 export async function uploadLogo(actor: Me, teamId: string, image: Buffer) {
@@ -71,18 +126,7 @@ export async function uploadPayment(actor: Me, teamId: string, image: Buffer) {
   try {
     return await getDb().transaction(async (tx) => {
       const team = await lockTeam(tx, actor, teamId);
-      const [latest] = await tx
-        .select()
-        .from(payments)
-        .where(eq(payments.teamId, teamId))
-        .orderBy(desc(payments.createdAt), desc(payments.id))
-        .limit(1);
-      if (latest && latest.status !== "REJECTED")
-        throw new ApiError(
-          409,
-          "HISTORY_CONFLICT",
-          "Your current payment evidence is awaiting review or verified.",
-        );
+      await assertPaymentUploadAllowed(tx, teamId);
       const [payment] = await tx
         .insert(payments)
         .values({ teamId, evidenceKey: key })
@@ -99,6 +143,7 @@ export async function uploadPayment(actor: Me, teamId: string, image: Buffer) {
 export async function listPayments(
   actor: Me,
   status?: "PENDING" | "VERIFIED" | "REJECTED",
+  page?: ListPage,
 ) {
   requireRole(actor, "ADMIN");
   const rows = await getDb()
@@ -111,7 +156,9 @@ export async function listPayments(
         status ? eq(payments.status, status) : undefined,
       ),
     )
-    .orderBy(desc(payments.createdAt));
+    .orderBy(desc(payments.createdAt), desc(payments.id))
+    .limit(page?.take ?? 2147483647)
+    .offset(page?.offset ?? 0);
   return rows.map(({ payment, name }) => paymentDto(payment, name));
 }
 

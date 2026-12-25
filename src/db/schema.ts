@@ -3,6 +3,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  pgPolicy,
   text,
   timestamp,
   boolean,
@@ -25,17 +26,38 @@ export const paymentEnum = pgEnum("payment_status", [
 ]);
 
 // Neon owns credentials and sessions in neon_auth. These rows control Club Wars access only.
-export const appUsers = pgTable("app_users", {
-  id: text("id").primaryKey(),
-  role: roleEnum("role").notNull(),
-  isActive: boolean("is_active").notNull().default(true),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const appUsers = pgTable(
+  "app_users",
+  {
+    id: text("id").primaryKey(),
+    role: roleEnum("role").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    pgPolicy("app_users_read", {
+      for: "select",
+      to: "public",
+      using: sql`true`,
+    }),
+    pgPolicy("app_users_register", {
+      for: "insert",
+      to: "public",
+      withCheck: sql`${table.role} in ('REP', 'JUDGE') and ${table.isActive} = true`,
+    }),
+    pgPolicy("app_users_activity", {
+      for: "update",
+      to: "public",
+      using: sql`true`,
+      withCheck: sql`true`,
+    }),
+  ],
+).enableRLS();
 
 export const teams = pgTable(
   "teams",
@@ -95,7 +117,13 @@ export const members = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [unique("member_team_identity").on(table.teamId, table.id)],
+  (table) => [
+    unique("member_team_identity").on(table.teamId, table.id),
+    uniqueIndex("member_team_name_unique").on(
+      table.teamId,
+      sql`lower(${table.name})`,
+    ),
+  ],
 );
 
 // Day zero represents the shared constants. Slots are derived from active membership rows.
@@ -140,11 +168,15 @@ export const payments = pgTable(
   ],
 );
 
-export const registrationLimits = pgTable("registration_limits", {
-  key: text("key").primaryKey(),
-  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
-  count: integer("count").notNull(),
-});
+export const registrationLimits = pgTable(
+  "registration_limits",
+  {
+    key: text("key").primaryKey(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    count: integer("count").notNull(),
+  },
+  (table) => [index("registration_limits_window_start").on(table.windowStart)],
+);
 
 export const attendanceStatusEnum = pgEnum("attendance_status", [
   "PRESENT",

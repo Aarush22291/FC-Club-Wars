@@ -51,6 +51,10 @@ Dates above are UTC ISO timestamps. IDs and names are strings; versions/counts a
 
 Names are trimmed 1–120 characters. Optional reasons are trimmed strings up to 500 characters. A `MemberInput` is exactly one of `{name: string}` or `{existingMemberId: UUID}`. Unknown body properties fail validation, including injected role or ownership fields. Input types can be derived with `z.input<typeof schema>` or `z.infer<typeof schema>`.
 
+## Collection pagination
+
+All regular team, payment, attendance, judge, round and evaluation list endpoints accept optional `limit` (1–200, default 100) and `offset` (nonnegative, default 0). Responses keep the existing array envelope. When another page exists, the server includes `X-Next-Offset`. Payment ties use descending ID as a secondary sort. The assignment mapping is intentionally an atomic complete snapshot (up to 5000 assignments) and includes its ETag. The combined judge dashboard reads a consistent active-round snapshot for the current judge, including their assigned teams and evaluations.
+
 ## Authentication and registration
 
 | Method and path          | Access                       | Input                               | Success                      |
@@ -180,7 +184,7 @@ To replace Taylor send PATCH /api/teams/me/roster/variable/00000000-0000-4000-80
 
 ### Uploads
 
-Send one multipart field named `file`. JPEG, PNG and WebP up to 5 MiB, single frame, <=20 million pixels, actual format verified. The request limit is 5 MiB + 64 KiB multipart overhead; normalized output must also fit 5 MiB.
+Send one multipart field named `file`. JPEG, PNG and WebP up to 4 MiB, single frame, <=20 million pixels, actual format verified. The request limit is 4 MiB + 64 KiB multipart overhead; normalized output must also fit 4 MiB. Current approval and payment eligibility are checked before reading the image. Approved upload attempts are capped at 20 per representative per ten-minute window.
 
 ```ts
 import { api } from "@/lib/api-client";
@@ -215,7 +219,7 @@ Payment upload returns `{"data":{"paymentId":"00000000-0000-4000-8000-0000000000
 | POST /api/admin/teams                                       | ADMIN  | {name, representativeId}                                            | 201 TeamSummary (pending) |
 | GET /api/admin/teams/{teamId}                               | ADMIN  | UUID path                                                           | TeamDetail                |
 | PATCH /api/admin/teams/{teamId}                             | ADMIN  | {name, version}                                                     | TeamSummary               |
-| DELETE /api/admin/teams/{teamId}                            | ADMIN  | UUID path                                                           | 204 archive               |
+| DELETE /api/admin/teams/{teamId}                            | ADMIN  | UUID path; query version (current team version)                     | 204 archive               |
 | PATCH /api/admin/teams/{teamId}/approval                    | ADMIN  | {status:"APPROVED"\|"REJECTED", reason?, version}                   | TeamSummary               |
 | PUT /api/admin/teams/{teamId}/roster/constant               | ADMIN  | {members: MemberInput[4], version}                                  | TeamDetail                |
 | POST /api/admin/teams/{teamId}/roster/variable              | ADMIN  | {day, member: MemberInput, version}                                 | 201 DayRoster             |
@@ -279,8 +283,8 @@ Payment review example:
 | POST /api/admin/rounds                      | ADMIN          | {name, order, criteria:[{name,maxScore}]}                   | 201 Round     |
 | PATCH /api/admin/rounds/{roundId}           | ADMIN          | {name?,order?,criteria?,version} at least one mutable field | Round         |
 | DELETE /api/admin/rounds/{roundId}          | ADMIN          | UUID path                                                   | 204           |
-| POST /api/admin/rounds/{roundId}/activate   | ADMIN          | No body                                                     | Round         |
-| POST /api/admin/rounds/{roundId}/deactivate | ADMIN          | No body                                                     | Round         |
+| POST /api/admin/rounds/{roundId}/activate   | ADMIN          | {version, expectedActive: {id, version} or null}            | Round         |
+| POST /api/admin/rounds/{roundId}/deactivate | ADMIN          | {version, expectedActive: {id, version} or null}            | Round         |
 
 Order is integer 1–10,000. Criteria arrays contain 1–100 items with unique names (case-insensitive), maxima >0 and <=1,000,000, at most two decimal places. Creating a round leaves it inactive.
 
@@ -315,7 +319,7 @@ POST /api/admin/rounds:
 }
 ```
 
-Activate via its /activate endpoint; next GET /api/rounds/active returns the same round with active true and incremented version. When no round is active the result is `{"data":null}`.
+Activate via its /activate endpoint using the target round version and the currently displayed active round ID/version (null when no round is active). Example input when no round is active: `{"version":1,"expectedActive":null}`; next GET /api/rounds/active returns the same round with active true and incremented version. When no round is active the result is `{"data":null}`.
 
 ## Attendance
 
@@ -368,18 +372,19 @@ GET /api/admin/attendance/export?day=1 returns text/csv; charset=utf-8, filename
 
 ## Judges and evaluations
 
-| Method and path                               | Access                            | Input                                                   | Success                           |
-| --------------------------------------------- | --------------------------------- | ------------------------------------------------------- | --------------------------------- |
-| GET /api/admin/judges                         | ADMIN                             | None                                                    | Judge[] (includes inactive)       |
-| POST /api/admin/judges                        | ADMIN                             | {userId} provider ID                                    | 201 Judge                         |
-| DELETE /api/admin/judges/{judgeId}            | ADMIN                             | provider ID path                                        | 204 revoke                        |
-| GET /api/admin/judge-assignments              | ADMIN                             | None                                                    | JudgeAssignment[]                 |
-| PUT /api/admin/judge-assignments              | ADMIN                             | {assignments: JudgeAssignment[]} full mapping           | JudgeAssignment[]                 |
-| GET /api/judge/teams                          | JUDGE                             | None                                                    | array of {id,name,logoUrl}        |
-| GET /api/judge/evaluations                    | JUDGE                             | required query roundId                                  | Evaluation[] for caller and round |
-| PUT /api/judge/evaluations/{teamId}/{roundId} | JUDGE + assignment + active round | EvaluationInput {scores:[{criterionId,score}],version?} | Evaluation                        |
+| Method and path                               | Access                            | Input                                                                      | Success                                                                           |
+| --------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| GET /api/admin/judges                         | ADMIN                             | None                                                                       | Judge[] (includes inactive)                                                       |
+| POST /api/admin/judges                        | ADMIN                             | {userId} provider ID                                                       | 201 Judge                                                                         |
+| DELETE /api/admin/judges/{judgeId}            | ADMIN                             | provider ID path                                                           | 204 revoke                                                                        |
+| GET /api/admin/judge-assignments              | ADMIN                             | None                                                                       | JudgeAssignment[]                                                                 |
+| PUT /api/admin/judge-assignments              | ADMIN                             | {assignments: JudgeAssignment[]} full mapping and If-Match header from GET | JudgeAssignment[]                                                                 |
+| GET /api/judge/teams                          | JUDGE                             | None                                                                       | array of {id,name,logoUrl}                                                        |
+| GET /api/judge/dashboard                      | JUDGE                             | None                                                                       | {round: Round/null, teams: array of {id,name,logoUrl}, evaluations: Evaluation[]} |
+| GET /api/judge/evaluations                    | JUDGE                             | required query roundId                                                     | Evaluation[] for caller and round                                                 |
+| PUT /api/judge/evaluations/{teamId}/{roundId} | JUDGE + assignment + active round | EvaluationInput {scores:[{criterionId,score}],version?}                    | Evaluation                                                                        |
 
-PUT assignments replaces the full mapping (0–5000 items). Each team can occur once. Preserve other teams' mappings when editing one assignment; scored mappings cannot change. Example:
+PUT assignments replaces the full mapping (0–5000 items). Read the ETag on GET and supply it as If-Match on PUT. Stale or missing preconditions return VERSION_CONFLICT. Each team can occur once. Preserve other teams' mappings when editing one assignment; scored mappings cannot change. Example:
 
 ```json
 {

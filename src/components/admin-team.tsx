@@ -6,10 +6,24 @@ import { api, jsonRequest } from "@/lib/api-client";
 import { Feedback, FetchState, useApi, useMutation } from "./api-state";
 import { TeamRosterEditor } from "./team-roster";
 
-export function AdminTeam({ teamId }: { teamId: string }) {
+export function AdminTeam({
+  teamId,
+  initial,
+}: {
+  teamId: string;
+  initial?: TeamDetail;
+}) {
   const endpoint = `/api/admin/teams/${teamId}`;
-  const source = useApi<TeamDetail>(endpoint);
-  const mutation = useMutation(source.refresh);
+  const source = useApi<TeamDetail>(
+    endpoint,
+    undefined,
+    initial ? { data: initial } : undefined,
+  );
+  const rename = useMutation(source.refresh);
+  const approval = useMutation(source.refresh);
+  const archive = useMutation();
+  const busy =
+    source.loading || rename.pending || approval.pending || archive.pending;
   const router = useRouter();
   return (
     <>
@@ -23,11 +37,11 @@ export function AdminTeam({ teamId }: { teamId: string }) {
               {source.data.paymentStatus}
             </p>
             <form
-              key={source.data.version}
+              key={source.data.name}
               onSubmit={async (event) => {
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
-                await mutation.run(() =>
+                await rename.run(() =>
                   api(
                     endpoint,
                     jsonRequest("PATCH", {
@@ -42,16 +56,15 @@ export function AdminTeam({ teamId }: { teamId: string }) {
                 Club name
                 <input name="name" defaultValue={source.data.name} required />
               </label>
-              <button disabled={mutation.pending || source.loading}>
-                Save club name
-              </button>
+              <button disabled={busy}>Save club name</button>
+              <Feedback {...rename} />
             </form>
             <form
               onSubmit={async (event) => {
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
                 if (window.confirm("Change registration approval?"))
-                  await mutation.run(() =>
+                  await approval.run(() =>
                     api(
                       `${endpoint}/approval`,
                       jsonRequest("PATCH", {
@@ -74,12 +87,11 @@ export function AdminTeam({ teamId }: { teamId: string }) {
                 Reason
                 <input name="reason" maxLength={500} />
               </label>
-              <button disabled={mutation.pending || source.loading}>
-                Save approval
-              </button>
+              <button disabled={busy}>Save approval</button>
+              <Feedback {...approval} />
             </form>
             <button
-              disabled={mutation.pending || source.loading}
+              disabled={busy}
               onClick={async () => {
                 if (
                   window.confirm(
@@ -87,8 +99,11 @@ export function AdminTeam({ teamId }: { teamId: string }) {
                   )
                 )
                   if (
-                    await mutation.run(() =>
-                      api(endpoint, jsonRequest("DELETE")),
+                    await archive.run(() =>
+                      api(
+                        `${endpoint}?version=${source.data!.version}`,
+                        jsonRequest("DELETE"),
+                      ),
                     )
                   )
                     router.replace("/admin/teams");
@@ -96,14 +111,14 @@ export function AdminTeam({ teamId }: { teamId: string }) {
             >
               Archive team
             </button>
-            <Feedback {...mutation} />
+            <Feedback {...archive} />
           </section>
         )}
         {source.data && (
           <TeamRosterEditor
             endpoint={endpoint}
             team={source.data}
-            loading={source.loading || mutation.pending}
+            loading={busy}
             refresh={source.refresh}
             admin
           />

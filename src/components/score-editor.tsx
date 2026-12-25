@@ -1,46 +1,61 @@
 "use client";
 
-import { useState } from "react";
-import type { Evaluation, Round, TeamSummary } from "@/contracts/models";
+import { useState, useRef } from "react";
+import type { Evaluation, Round } from "@/contracts/models";
 import { api, jsonRequest } from "@/lib/api-client";
 import { Feedback, FetchState, useApi, useMutation } from "./api-state";
+import type { JudgeInitial } from "./judge-dashboard";
 
-export function ScoreEditor({ teamId }: { teamId: string }) {
-  const round = useApi<Round>("/api/rounds/active");
-  const teams = useApi<Pick<TeamSummary, "id" | "name">[]>("/api/judge/teams");
-  const evaluations = useApi<Evaluation[]>(
-    round.data ? `/api/judge/evaluations?roundId=${round.data.id}` : null,
+export function ScoreEditor({
+  teamId,
+  initial,
+}: {
+  teamId: string;
+  initial?: JudgeInitial;
+}) {
+  const dirty = useRef(false);
+  const [draftRevision, setDraftRevision] = useState(0);
+  const source = useApi<JudgeInitial>(
+    "/api/judge/dashboard",
+    undefined,
+    initial ? { data: initial } : undefined,
   );
-  const team = teams.data?.find((row) => row.id === teamId);
-  const saved = evaluations.data?.find((row) => row.teamId === teamId);
+  const round = source.data?.round;
+  const team = source.data?.teams.find((row) => row.id === teamId);
+  const saved = source.data?.evaluations.find((row) => row.teamId === teamId);
   return (
     <>
       <h1>Judge scoring</h1>
       <button
         type="button"
-        onClick={() => {
-          round.refresh();
-          teams.refresh();
-          evaluations.refresh();
+        disabled={source.loading}
+        onClick={async () => {
+          if (
+            dirty.current &&
+            !window.confirm("Discard unsaved scoring changes?")
+          )
+            return;
+          dirty.current = false;
+          setDraftRevision((revision) => revision + 1);
+          await source.refresh();
         }}
       >
         Refresh round and assignments
       </button>
-      <FetchState {...teams} onRetry={teams.refresh}>
-        {teams.data && !team && <p>This team is not assigned to you.</p>}
-      </FetchState>
-      <FetchState {...round} onRetry={round.refresh}>
-        {!round.loading && !round.data && !round.error && (
-          <p>No active round.</p>
-        )}
-        {round.data && team && (
+      <FetchState {...source} onRetry={source.refresh}>
+        {source.data && !team && <p>This team is not assigned to you.</p>}
+        {source.data && !round && <p>No active round.</p>}
+        {round && team && (
           <ScoreEditorSession
-            key={`${round.data.id}-${team.id}`}
+            key={`${round.id}-${team.id}-${draftRevision}`}
             teamId={teamId}
             teamName={team.name}
-            round={round.data}
+            round={round}
             saved={saved}
-            source={evaluations}
+            source={source}
+            onDirty={(value) => {
+              dirty.current = value;
+            }}
           />
         )}
       </FetchState>
@@ -53,13 +68,14 @@ type ScoreSessionProps = {
   teamName: string;
   round: Round;
   saved?: Evaluation;
+  onDirty: (value: boolean) => void;
 };
 
 function ScoreEditorSession({
   source,
   ...props
 }: ScoreSessionProps & {
-  source: ReturnType<typeof useApi<Evaluation[]>>;
+  source: ReturnType<typeof useApi<JudgeInitial>>;
 }) {
   const mutation = useMutation(source.refresh);
   return (
@@ -86,6 +102,7 @@ function ScoreForm({
   saved,
   loading,
   mutation,
+  onDirty,
 }: ScoreSessionProps & {
   loading: boolean;
   mutation: ReturnType<typeof useMutation>;
@@ -111,18 +128,21 @@ function ScoreForm({
       <form
         onSubmit={async (event) => {
           event.preventDefault();
-          await mutation.run(() =>
-            api(
-              `/api/judge/evaluations/${teamId}/${round.id}`,
-              jsonRequest("PUT", {
-                scores: round.criteria.map((criterion) => ({
-                  criterionId: criterion.id,
-                  score: Number(scores[criterion.id]),
-                })),
-                ...(saved ? { version: saved.version } : {}),
-              }),
-            ),
-          );
+          if (
+            await mutation.run(() =>
+              api(
+                `/api/judge/evaluations/${teamId}/${round.id}`,
+                jsonRequest("PUT", {
+                  scores: round.criteria.map((criterion) => ({
+                    criterionId: criterion.id,
+                    score: Number(scores[criterion.id]),
+                  })),
+                  ...(saved ? { version: saved.version } : {}),
+                }),
+              ),
+            )
+          )
+            onDirty(false);
         }}
       >
         {round.criteria.map((criterion) => (
@@ -135,12 +155,13 @@ function ScoreForm({
               step="0.01"
               required
               value={scores[criterion.id] ?? ""}
-              onChange={(event) =>
+              onChange={(event) => {
+                onDirty(true);
                 setScores((current) => ({
                   ...current,
                   [criterion.id]: event.target.value,
-                }))
-              }
+                }));
+              }}
             />
           </label>
         ))}

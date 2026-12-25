@@ -4,7 +4,7 @@
 
 - Node.js 22 or later (CI uses Node 24), pnpm 12.4.2.
 - Doppler CLI, permission to the development config, and a Neon development environment if using live dependencies.
-- PostgreSQL 16 or compatible, OpenSSL and local socket access for isolated integration tests.
+- PostgreSQL 16 or compatible, psql, OpenSSL and local socket access for isolated integration tests.
 - Google Chrome for the optional browser smoke.
 
 From the project root:
@@ -40,6 +40,7 @@ Use [.env.example](../.env.example) as a names-only setup checklist. Obtain real
 | `DATABASE_URL_UNPOOLED`                     | Direct migration/operations role URL for Drizzle, provisioning and release check.                                                                                                                                                                                                                                                                                        |
 | `NEON_BRANCH`                               | Target branch name; development-only smoke / load and production preflight guards.                                                                                                                                                                                                                                                                                       |
 | `NEON_BRANCH_ID`                            | Provider branch metadata; useful for verifying configuration, no application runtime use.                                                                                                                                                                                                                                                                                |
+| `PRODUCTION_NEON_BRANCH`                    | Set only for production preflight: the explicitly confirmed branch name must equal NEON_BRANCH.                                                                                                                                                                                                                                                                          |
 | `NEON_AUTH_BASE_URL`                        | Branch-specific HTTPS Auth API, validated by `getAuthEnv`.                                                                                                                                                                                                                                                                                                               |
 | `NEON_AUTH_COOKIE_SECRET`                   | Random server cookie-signing secret, at least 32 characters; generate privately with `openssl rand -base64 32` and store in Doppler.                                                                                                                                                                                                                                     |
 | `NEON_AUTH_JWKS_URL`                        | May be present from provider environment import; current sessions use the SDK, so no JWT/JWKS consumer in app code.                                                                                                                                                                                                                                                      |
@@ -58,7 +59,7 @@ For a separate environment, create or select the appropriate Doppler config, obt
 
 ## Database and sample accounts
 
-The shared development branch previously had migrations 0000–0002 applied. The additive leaderboard index migration 0003 is checked in for review and needs to be applied before release preflight. For a fresh approved development branch, review schema changes and apply them with the direct URL from that branch's Doppler config.
+The shared development branch previously had migrations 0000–0002 applied. Migrations 0003–0004 and updated runtime grants are checked in for review and need to be applied before release preflight. For a fresh approved development branch, review schema changes and apply them with the direct URL from that branch's Doppler config.
 
 ```sh
 doppler run -- pnpm db:migrate
@@ -105,20 +106,18 @@ pnpm build
 
 ### Isolated PostgreSQL integration
 
-Create an empty local PostgreSQL database with disposable credentials. Export `TEST_DATABASE_URL` with the connection string in your shell, keeping it private. Use that same local URL for migrations. Keep this sequence outside a shared Doppler config.
+Use a local PostgreSQL connection whose owner can create databases and LOGIN roles. Export `TEST_DATABASE_URL` with the loopback connection string. Keep this sequence outside a shared Doppler config.
 
 ```sh
-DATABASE_URL_UNPOOLED="$TEST_DATABASE_URL" pnpm db:migrate
-pnpm db:seed
 pnpm build
 pnpm test:integration
 ```
 
 Set `TEST_BROWSER=1` when running `pnpm test:integration` to exercise the optional Chrome regressions with a temporary loopback HTTPS ingress. Google Chrome is required for this option.
 
-The seed requires a loopback database, populates synthetic staff and pending/approved/rejected representative records and leaves the event empty. On a separate clean local DB, `pnpm db:seed --event` optionally inserts two illustrative inactive rounds, four shared members and one variable per day, and an assignment.
+The integration harness creates its own disposable database and runtime LOGIN role using the configured local database owner, runs migrations and the seed, then drops only its generated resources. Repeated runs can use the same configured base database. The seed itself requires a loopback database, populates synthetic staff and pending/approved/rejected representative records and leaves the event empty. On a separate clean local DB, `pnpm db:seed --event` optionally inserts two illustrative inactive rounds, four shared members and one variable per day, and an assignment.
 
-[test foundation](../tests/foundation.integration.ts) runs the built app against real PostgreSQL, a temporary HTTPS auth stub and an HTTP S3 stub. It creates fixture provider users and exercises HTTP, persistence, concurrency and authorization. It expects a fresh migrated and seeded database for each run; recreate only the disposable test DB if rerunning.
+[test foundation](../tests/foundation.integration.ts) runs the built app against real PostgreSQL, a temporary HTTPS auth stub and an HTTP S3 stub. It creates fixture provider users and exercises HTTP, persistence, concurrency and authorization. The harness automatically creates, migrates, seeds and removes a fresh scratch database per run. The supplied base connection must be a local owner with CREATEDB and CREATEROLE privileges.
 
 ### Live development checks
 

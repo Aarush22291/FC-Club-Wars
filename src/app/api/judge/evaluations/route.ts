@@ -1,5 +1,5 @@
+import { jsonPage, readListPage } from "@/server/http/pagination";
 import { idSchema } from "@/contracts/validation";
-import { jsonData } from "@/server/http/errors";
 import { protectedRoute } from "@/server/http/route";
 import { validate } from "@/server/http/validation";
 import { judgeEvaluations } from "@/server/services/evaluations";
@@ -9,5 +9,6 @@ export const GET = protectedRoute("JUDGE", async (request, _params, actor) => {
     idSchema,
     new URL(request.url).searchParams.get("roundId"),
   );
-  return jsonData(await judgeEvaluations(actor, roundId));
+  const page = readListPage(request);
+  return jsonPage(await judgeEvaluations(actor, roundId, page), page);
 });

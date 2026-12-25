@@ -1,5 +1,6 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import type { ListPage } from "@/server/http/pagination";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { AttendanceTeam, Day, Me } from "@/contracts/models";
 import type { attendanceInputSchema } from "@/contracts/validation";
 import type { z } from "zod";
@@ -38,32 +39,35 @@ async function attendanceForTeams(
     .from(attendance)
     .where(and(inArray(attendance.teamId, ids), eq(attendance.day, day)))
     .orderBy(asc(attendance.memberName), asc(attendance.memberId));
+  const currentByTeam = Map.groupBy(current, (row) => row.teamId);
+  const snapshotsByTeam = Map.groupBy(snapshots, (row) => row.teamId);
   return rows.map((team) => ({
     teamId: team.id,
     teamName: team.name,
     day,
     version: team.version,
     members: locked(team, day)
-      ? snapshots
-          .filter((row) => row.teamId === team.id)
-          .map((row) => ({
-            id: row.memberId,
-            memberId: row.memberId,
-            name: row.memberName,
-            status: row.status ?? "UNMARKED",
-          }))
-      : current
-          .filter((row) => row.teamId === team.id)
-          .map((row) => ({
-            id: row.memberId,
-            memberId: row.memberId,
-            name: row.name,
-            status: "UNMARKED",
-          })),
+      ? (snapshotsByTeam.get(team.id) ?? []).map((row) => ({
+          id: row.memberId,
+          memberId: row.memberId,
+          name: row.memberName,
+          status: row.status ?? "UNMARKED",
+        }))
+      : (currentByTeam.get(team.id) ?? []).map((row) => ({
+          id: row.memberId,
+          memberId: row.memberId,
+          name: row.name,
+          status: "UNMARKED",
+        })),
   }));
 }
 
-export async function listAttendance(actor: Me, day: Day, teamId?: string) {
+export async function listAttendance(
+  actor: Me,
+  day: Day,
+  teamId?: string,
+  page?: ListPage,
+) {
   requireRole(actor, "ADMIN");
   return getDb().transaction(
     async (tx) => {
@@ -78,8 +82,10 @@ export async function listAttendance(actor: Me, day: Day, teamId?: string) {
             teamId ? eq(teams.id, teamId) : undefined,
           ),
         )
-        .orderBy(asc(teams.name));
-      if (teamId && !rows.length)
+        .orderBy(asc(teams.name), asc(teams.id))
+        .limit(page?.take ?? 2147483647)
+        .offset(page?.offset ?? 0);
+      if (teamId && !rows.length && !page?.offset)
         throw new ApiError(404, "NOT_FOUND", "Team not found.");
       return attendanceForTeams(tx, rows, day);
     },
@@ -105,31 +111,36 @@ export async function markAttendance(actor: Me, input: Input) {
       );
     }
     const now = new Date();
+    const marks = new Map(
+      input.marks.map((mark) => [mark.memberId, mark.status]),
+    );
     if (!locked(team, input.day)) {
-      await tx
-        .insert(attendance)
-        .values(
-          snapshot.members.map((member) => ({
-            teamId: team.id,
-            memberId: member.id,
-            day: input.day,
-            memberName: member.name,
-          })),
-        );
+      await tx.insert(attendance).values(
+        snapshot.members.map((member) => ({
+          teamId: team.id,
+          memberId: member.id,
+          day: input.day,
+          memberName: member.name,
+          status: marks.get(member.id) ?? null,
+          markedAt: marks.has(member.id) ? now : null,
+          markedBy: marks.has(member.id) ? actor.id : null,
+        })),
+      );
+    } else {
+      const values = sql.join(
+        input.marks.map(
+          (mark) =>
+            sql`(${mark.memberId}::uuid, ${mark.status}::attendance_status)`,
+        ),
+        sql`, `,
+      );
+      await tx.execute(sql`
+        update attendance as a set status = v.status, marked_at = ${now.toISOString()}::timestamptz, marked_by = ${actor.id}
+        from (values ${values}) as v(member_id, status)
+        where a.team_id = ${team.id}::uuid and a.day = ${input.day} and a.member_id = v.member_id
+      `);
     }
-    for (const mark of input.marks) {
-      await tx
-        .update(attendance)
-        .set({ status: mark.status, markedAt: now, markedBy: actor.id })
-        .where(
-          and(
-            eq(attendance.teamId, team.id),
-            eq(attendance.day, input.day),
-            eq(attendance.memberId, mark.memberId),
-          ),
-        );
-    }
-    const [updated] = await tx
+    await tx
       .update(teams)
       .set({
         ...(input.day === 1
@@ -138,8 +149,14 @@ export async function markAttendance(actor: Me, input: Input) {
         version: team.version + 1,
         updatedAt: now,
       })
-      .where(eq(teams.id, team.id))
-      .returning();
-    return (await attendanceForTeams(tx, [updated], input.day))[0];
+      .where(eq(teams.id, team.id));
+    return {
+      ...snapshot,
+      version: team.version + 1,
+      members: snapshot.members.map((member) => ({
+        ...member,
+        status: marks.get(member.id) ?? member.status,
+      })),
+    };
   });
 }

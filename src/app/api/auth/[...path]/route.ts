@@ -44,6 +44,7 @@ function authHandler(method: Method) {
           params: Promise.resolve({ path }),
         });
       response.headers.set("Cache-Control", "no-store");
+      response.headers.set("X-Content-Type-Options", "nosniff");
       return response;
     } catch (error) {
       return errorResponse(error);

@@ -1,4 +1,8 @@
-import { idSchema, teamUpdateSchema } from "@/contracts/validation";
+import {
+  idSchema,
+  teamUpdateSchema,
+  versionQuerySchema,
+} from "@/contracts/validation";
 import { jsonData } from "@/server/http/errors";
 import { protectedRoute } from "@/server/http/route";
 import { readJson, validate } from "@/server/http/validation";
@@ -30,8 +34,15 @@ export const PATCH = protectedRoute<Params>(
 );
 export const DELETE = protectedRoute<Params>(
   "ADMIN",
-  async (_request, params, actor) => {
-    await archiveTeam(actor, validate(idSchema, params.teamId));
+  async (request, params, actor) => {
+    await archiveTeam(
+      actor,
+      validate(idSchema, params.teamId),
+      validate(
+        versionQuerySchema,
+        new URL(request.url).searchParams.get("version"),
+      ),
+    );
     return new Response(null, {
       status: 204,
       headers: { "Cache-Control": "no-store" },

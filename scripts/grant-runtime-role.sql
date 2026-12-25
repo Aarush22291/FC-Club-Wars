@@ -6,6 +6,7 @@ BEGIN;
 
 GRANT CONNECT ON DATABASE :"DBNAME" TO :"runtime_role";
 GRANT USAGE ON SCHEMA public TO :"runtime_role";
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM :"runtime_role";
 
 GRANT SELECT, INSERT, UPDATE ON
@@ -13,14 +14,19 @@ GRANT SELECT, INSERT, UPDATE ON
   public.registration_limits, public.attendance, public.evaluations,
   public.event_settings TO :"runtime_role";
 
-GRANT SELECT, INSERT ON public.app_users TO :"runtime_role";
+GRANT DELETE ON public.registration_limits TO :"runtime_role";
+REVOKE INSERT ON public.app_users FROM :"runtime_role";
+GRANT SELECT ON public.app_users TO :"runtime_role";
+GRANT INSERT (id, role) ON public.app_users TO :"runtime_role";
 REVOKE UPDATE ON public.app_users FROM :"runtime_role";
+REVOKE UPDATE (id, role, created_at) ON public.app_users FROM :"runtime_role";
 GRANT UPDATE (is_active, updated_at) ON public.app_users TO :"runtime_role";
 
 GRANT SELECT, INSERT, DELETE ON
   public.roster, public.criteria, public.criterion_scores,
   public.judge_assignments TO :"runtime_role";
 
+GRANT UPDATE (score_hundredths) ON public.criterion_scores TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.rounds TO :"runtime_role";
 
 -- The runtime reads only the known provider identity fields it needs for

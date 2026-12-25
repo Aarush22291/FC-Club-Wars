@@ -1,0 +1,192 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { ListPagination } from "@/components/list-pagination";
+import type { Approval, Payment, TeamSummary } from "@/contracts/models";
+import {
+  Feedback,
+  FetchState,
+  useApi,
+  useMutation,
+} from "@/components/api-state";
+import { api, jsonRequest } from "@/lib/api-client";
+
+export function AdminTeams({
+  initial,
+}: {
+  initial?: {
+    teams: TeamSummary[];
+    payments: Payment[];
+    teamNext: number | null;
+    paymentNext: number | null;
+  };
+}) {
+  const [filter, setFilter] = useState<Approval | "">("");
+  const [teamOffset, setTeamOffset] = useState(0);
+  const [paymentOffset, setPaymentOffset] = useState(0);
+  const teams = useApi<TeamSummary[]>(
+    `/api/admin/teams?limit=50&offset=${teamOffset}${filter ? `&approvalStatus=${filter}` : ""}`,
+    undefined,
+    initial ? { data: initial.teams, nextOffset: initial.teamNext } : undefined,
+  );
+  const payments = useApi<Payment[]>(
+    `/api/admin/payments?status=PENDING&limit=50&offset=${paymentOffset}`,
+    undefined,
+    initial
+      ? { data: initial.payments, nextOffset: initial.paymentNext }
+      : undefined,
+  );
+  const mutation = useMutation(teams.refresh);
+  const [reviewed, setReviewed] = useState("");
+  return (
+    <>
+      <h1>Teams and payments</h1>
+      <section>
+        <h2>Registration review</h2>
+        <label>
+          Approval status{" "}
+          <select
+            value={filter}
+            onChange={(event) => {
+              setFilter(event.target.value as Approval | "");
+              setTeamOffset(0);
+            }}
+          >
+            <option value="">All</option>
+            <option>PENDING</option>
+            <option>APPROVED</option>
+            <option>REJECTED</option>
+          </select>
+        </label>
+        <FetchState {...teams} onRetry={teams.refresh}>
+          {teams.data?.length === 0 && <p>No teams match the filter.</p>}
+          {teams.data?.map((team) => (
+            <p key={team.id}>
+              <Link href={`/admin/teams/${team.id}`}>{team.name}</Link> ·{" "}
+              {team.approvalStatus} · {team.paymentStatus}
+            </p>
+          ))}
+        </FetchState>
+        <ListPagination
+          offset={teamOffset}
+          limit={50}
+          nextOffset={teams.nextOffset}
+          loading={teams.loading}
+          onChange={setTeamOffset}
+        />
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const target = event.currentTarget;
+            const form = new FormData(target);
+            if (
+              await mutation.run(() =>
+                api(
+                  "/api/admin/teams",
+                  jsonRequest("POST", {
+                    name: form.get("name"),
+                    representativeId: form.get("representativeId"),
+                  }),
+                ),
+              )
+            )
+              target.reset();
+          }}
+        >
+          <fieldset disabled={mutation.pending}>
+            <legend>Create team for existing Neon identity</legend>
+            <label>
+              Club name
+              <input name="name" required maxLength={120} />
+            </label>
+            <label>
+              Representative user ID
+              <input name="representativeId" required maxLength={200} />
+            </label>
+            <button>Create team</button>
+          </fieldset>
+        </form>
+        <Feedback {...mutation} />
+      </section>
+      <section>
+        <h2>Payment review</h2>
+        <FetchState {...payments} onRetry={payments.refresh}>
+          {payments.data?.length === 0 && <p>No pending payments.</p>}
+          {payments.data?.map((payment) => (
+            <PaymentForm
+              key={`${payment.id}-${payment.version}`}
+              payment={payment}
+              refresh={async () => {
+                setReviewed(payment.teamName);
+                await Promise.all([teams.refresh(), payments.refresh()]);
+              }}
+            />
+          ))}
+        </FetchState>
+        <ListPagination
+          offset={paymentOffset}
+          limit={50}
+          nextOffset={payments.nextOffset}
+          loading={payments.loading}
+          onChange={setPaymentOffset}
+        />
+      </section>
+      {reviewed && <p role="status">Payment review saved for {reviewed}.</p>}
+    </>
+  );
+}
+
+function PaymentForm({
+  payment,
+  refresh,
+}: {
+  payment: Payment;
+  refresh: () => Promise<void>;
+}) {
+  const mutation = useMutation(refresh);
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        if (window.confirm("Save this payment review?"))
+          await mutation.run(() =>
+            api(
+              `/api/admin/payments/${payment.id}`,
+              jsonRequest("PATCH", {
+                status: form.get("status"),
+                reason: form.get("reason"),
+                version: payment.version,
+              }),
+            ),
+          );
+      }}
+    >
+      <fieldset disabled={mutation.pending}>
+        <legend>{payment.teamName}</legend>
+        <p>
+          <a
+            href={`/api/admin/payments/${payment.id}/evidence`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View private evidence
+          </a>
+        </p>
+        <label>
+          Decision{" "}
+          <select name="status">
+            <option value="VERIFIED">Verify</option>
+            <option value="REJECTED">Reject</option>
+          </select>
+        </label>
+        <label>
+          Reason <input name="reason" maxLength={500} />
+        </label>
+        <button>Save review</button>
+      </fieldset>
+      <Feedback {...mutation} />
+    </form>
+  );
+}

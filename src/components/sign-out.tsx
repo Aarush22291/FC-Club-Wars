@@ -1,24 +1,25 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useRef } from "react";
 import { authClient } from "@/lib/auth-client";
 
 export function SignOut() {
-  const router = useRouter();
+  const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
   async function signOut() {
+    if (busy.current) return;
+    busy.current = true;
     setPending(true);
     setError("");
     try {
       const result = await authClient.signOut();
       if (result.error) throw new Error("Sign-out failed");
-      router.replace("/login");
-      router.refresh();
+      window.location.replace("/login");
     } catch {
       setError("Sign-out failed. Please retry.");
+      busy.current = false;
       setPending(false);
     }
   }

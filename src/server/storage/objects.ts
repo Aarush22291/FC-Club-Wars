@@ -61,11 +61,12 @@ export async function objectResponse(key: string) {
     new GetObjectCommand({ Bucket: bucket, Key: key }),
   );
   if (!result.Body) throw new Error("Storage object has no body.");
-  const bytes = await result.Body.transformToByteArray();
-  return new Response(Buffer.from(bytes), {
+  return new Response(result.Body.transformToWebStream(), {
     headers: {
       "Content-Type": "image/webp",
-      "Content-Length": String(bytes.length),
+      ...(result.ContentLength === undefined
+        ? {}
+        : { "Content-Length": String(result.ContentLength) }),
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Content-Disposition": "inline",

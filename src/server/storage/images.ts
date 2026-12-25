@@ -1,7 +1,9 @@
 import sharp from "sharp";
 import { ApiError } from "@/server/http/errors";
 
-export const maxImageBytes = 5 * 1024 * 1024;
+import { MAX_IMAGE_BYTES, MAX_IMAGE_LABEL } from "@/contracts/upload";
+
+export const maxImageBytes = MAX_IMAGE_BYTES;
 const maxMultipartBytes = maxImageBytes + 64 * 1024;
 const allowedTypes = new Map([
   ["image/jpeg", "jpeg"],
@@ -15,7 +17,11 @@ export async function sanitizeImage(
   logo: boolean,
 ): Promise<Buffer> {
   if (input.length > maxImageBytes)
-    throw new ApiError(413, "UPLOAD_INVALID", "The image exceeds 5 MiB.");
+    throw new ApiError(
+      413,
+      "UPLOAD_INVALID",
+      `The image exceeds ${MAX_IMAGE_LABEL}.`,
+    );
   if (!allowedTypes.has(contentType))
     throw new ApiError(415, "UPLOAD_INVALID", "Use a JPEG, PNG or WebP image.");
   const detected = input
@@ -57,7 +63,7 @@ export async function sanitizeImage(
       );
     }
     const pipeline = image.rotate();
-    const output = logo
+    let output = logo
       ? await pipeline
           .resize({
             width: 1024,
@@ -67,12 +73,29 @@ export async function sanitizeImage(
           })
           .webp({ quality: 85 })
           .toBuffer()
-      : await pipeline.webp({ lossless: true }).toBuffer();
+      : await pipeline.clone().webp({ lossless: true }).toBuffer();
+    if (!logo && output.length > maxImageBytes) {
+      // Text/screenshots may compress losslessly; photographic JPEG evidence
+      // needs a high-quality lossy fallback to avoid expansion beyond the cap.
+      output = await pipeline.clone().webp({ quality: 92 }).toBuffer();
+      if (output.length > maxImageBytes) {
+        output = await pipeline
+          .clone()
+          .resize({
+            width: 2560,
+            height: 2560,
+            fit: "inside",
+            withoutEnlargement: true,
+          })
+          .webp({ quality: 90 })
+          .toBuffer();
+      }
+    }
     if (output.length > maxImageBytes)
       throw new ApiError(
         413,
         "UPLOAD_INVALID",
-        "The processed image exceeds 5 MiB.",
+        `The processed image exceeds ${MAX_IMAGE_LABEL}.`,
       );
     return output;
   } catch (error) {
@@ -95,29 +118,29 @@ export async function readImageUpload(request: Request, logo: boolean) {
     );
   if (Number(request.headers.get("content-length")) > maxMultipartBytes)
     throw new ApiError(413, "UPLOAD_INVALID", "The upload is too large.");
-  const reader = request.body.getReader();
-  const chunks: Buffer[] = [];
   let size = 0;
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxMultipartBytes) {
-        await reader.cancel();
-        throw new ApiError(413, "UPLOAD_INVALID", "The upload is too large.");
-      }
-      chunks.push(Buffer.from(value));
-    }
-  } finally {
-    reader.releaseLock();
-  }
+  let oversized = false;
+  const bounded = request.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        size += chunk.byteLength;
+        if (size > maxMultipartBytes) {
+          oversized = true;
+          controller.error(new Error("Upload limit exceeded."));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
   let form: FormData;
   try {
-    form = await new Response(Buffer.concat(chunks), {
+    form = await new Response(bounded, {
       headers: { "Content-Type": contentType },
     }).formData();
   } catch {
+    if (oversized)
+      throw new ApiError(413, "UPLOAD_INVALID", "The upload is too large.");
     throw new ApiError(400, "UPLOAD_INVALID", "The upload is malformed.");
   }
   const files = form.getAll("file");

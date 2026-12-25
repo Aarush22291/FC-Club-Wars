@@ -1,3 +1,4 @@
+import { jsonPage, readListPage } from "@/server/http/pagination";
 import { z } from "zod";
 import { approvalStatuses } from "@/contracts/models";
 import { createTeamSchema } from "@/contracts/validation";
@@ -11,7 +12,8 @@ export const GET = protectedRoute("ADMIN", async (request, _params, actor) => {
     z.enum(approvalStatuses).optional(),
     new URL(request.url).searchParams.get("approvalStatus") ?? undefined,
   );
-  return jsonData(await listTeams(actor, status));
+  const page = readListPage(request);
+  return jsonPage(await listTeams(actor, status, page), page);
 });
 export const POST = protectedRoute("ADMIN", async (request, _params, actor) => {
   const input = await readJson(request, createTeamSchema);

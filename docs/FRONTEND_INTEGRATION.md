@@ -57,13 +57,13 @@ A JSON response's version should replace obsolete local values, or trigger re-fe
 
 [api-state.tsx](../src/components/api-state.tsx) supplies the existing primitives:
 
-| Utility/component         | Behavior                                                                                                                                                       |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `useApi<T>(path or null)` | Fetches on path/revision change, aborts stale requests on cleanup, returns data, error, loading, refresh. null disables the request.                           |
-| `useMutation(onSuccess?)` | Exposes pending, error, saved and async run(task). A ref blocks duplicate submission, and success callback can refresh affected data. run resolves to boolean. |
-| `FetchState`              | Loading status, error and Retry button. Pass loading/error/onRetry plus result content.                                                                        |
-| `ErrorNotice`             | Alert message, field error list and a Sign in again link on 401.                                                                                               |
-| `Feedback`                | ErrorNotice plus Saved status.                                                                                                                                 |
+| Utility/component                                   | Behavior                                                                                                                                                                                                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useApi<T>(path or null, retainOnError?, initial?)` | Fetches on path/revision change, aborts stale requests on cleanup, returns data, error, loading, refresh and pagination/ETag metadata. Refresh resolves after the requested result has committed to React state. null disables the request. |
+| `useMutation(onSuccess?)`                           | Exposes pending, error, saved and async run(task). A ref blocks duplicate submission, and success refresh is awaited before unlocking the form. run resolves to boolean.                                                                    |
+| `FetchState`                                        | Loading status, error and Retry button. Pass loading/error/onRetry plus result content.                                                                                                                                                     |
+| `ErrorNotice`                                       | Alert message, field error list and a Sign in again link on 401.                                                                                                                                                                            |
+| `Feedback`                                          | ErrorNotice plus Saved status.                                                                                                                                                                                                              |
 
 Example reusable client screen:
 
@@ -138,6 +138,10 @@ const signOut = () => authClient.signOut();
 ```
 
 Check the SDK result for errors and navigate/refresh after success, as the login and sign-out implementations do. Use the same exact origin as the running app and let the browser attach the cookie/Origin. No need to read the session cookie from JavaScript.
+
+## Initial data and pagination
+
+Protected page entry points call requireDashboardPage on each server-rendered navigation and seed their client hooks with initial service DTOs. The judge dashboard reads the active round, assigned teams and evaluations together via /api/judge/dashboard. Admin team and pending-payment screens use explicit bounded pages. Other consumers that need complete event collections follow X-Next-Offset through the shared client. The full assignment editor retains the ETag and sends If-Match; round activation sends the target version and expected active round.
 
 ## Specific dashboard integrations
 

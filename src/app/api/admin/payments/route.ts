@@ -1,5 +1,5 @@
+import { jsonPage, readListPage } from "@/server/http/pagination";
 import { z } from "zod";
-import { jsonData } from "@/server/http/errors";
 import { protectedRoute } from "@/server/http/route";
 import { validate } from "@/server/http/validation";
 import { listPayments } from "@/server/services/payments";
@@ -9,5 +9,6 @@ export const GET = protectedRoute("ADMIN", async (request, _params, actor) => {
     z.enum(["PENDING", "VERIFIED", "REJECTED"]).optional(),
     new URL(request.url).searchParams.get("status") ?? undefined,
   );
-  return jsonData(await listPayments(actor, status));
+  const page = readListPage(request);
+  return jsonPage(await listPayments(actor, status, page), page);
 });

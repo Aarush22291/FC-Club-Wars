@@ -66,7 +66,7 @@ export const PATCH = protectedRoute<{ teamId: string }>(
 
 ## Testing requirements
 
-Run the commands in [getting started](GETTING_STARTED.md#quality-commands) before handoff. The isolated integration sequence needs a clean local test database, migrations, seed and a built app. The CI [workflow](../.github/workflows/backend-ci.yml) implements the same gates.
+Run the commands in [getting started](GETTING_STARTED.md#quality-commands) before handoff. The isolated integration suite needs a loopback owner connection with CREATEDB/CREATEROLE, psql, OpenSSL and a built app. It creates, migrates, seeds and drops a new scratch database and restricted runtime role per run. The CI [workflow](../.github/workflows/backend-ci.yml) implements the same gates.
 
 | Test location                                                                    | Coverage and extension                                                                                                                  |
 | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -77,7 +77,7 @@ Run the commands in [getting started](GETTING_STARTED.md#quality-commands) befor
 | [smoke-neon.ts](../scripts/smoke-neon.ts), [smoke-ui.ts](../scripts/smoke-ui.ts) | Real dev provider/storage and optional Chrome flow, synthetic data only.                                                                |
 | [load-leaderboard.ts](../scripts/load-leaderboard.ts)                            | Explicit concurrency/duration harness against a published synthetic dev/staging board.                                                  |
 
-Tests should assert backend enforcement through API paths in addition to unit logic. Keep fixtures synthetic and use a separate test DB for every full integration run. Do not mutate real event state for tests. Run the live smoke only in an authorized development rehearsal, and state precisely which checks actually ran.
+Tests should assert backend enforcement through API paths in addition to unit logic. Keep fixtures synthetic; the harness creates a separate scratch database for every run. Do not mutate real event state for tests. Run the live smoke only in an authorized development rehearsal, and state precisely which checks actually ran.
 
 ## Git and PR workflow
 

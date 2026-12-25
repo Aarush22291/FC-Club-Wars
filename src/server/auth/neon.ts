@@ -6,6 +6,7 @@ import {
   type NeonAuthServer,
 } from "@neon/auth/server";
 import { headers } from "next/headers";
+import { providerDiagnostic } from "@/server/http/diagnostics";
 import { getAuthEnv } from "@/server/env";
 
 let auth: ReturnType<typeof createNeonAuth> | undefined;
@@ -16,7 +17,13 @@ export function getAuth() {
     auth = createNeonAuth({
       baseUrl: env.NEON_AUTH_BASE_URL,
       cookies: { secret: env.NEON_AUTH_COOKIE_SECRET },
-      logLevel: "silent",
+      logLevel: "warn",
+      logger: {
+        warn: (_message, metadata) =>
+          console.warn("Neon Auth warning", providerDiagnostic(metadata)),
+        error: (_message, metadata) =>
+          console.error("Neon Auth error", providerDiagnostic(metadata)),
+      },
     });
   }
   return auth;
@@ -32,7 +39,12 @@ export function getReadOnlyAuth() {
     readOnlyAuth = createAuthServer({
       baseUrl: env.NEON_AUTH_BASE_URL,
       cookieSecret: env.NEON_AUTH_COOKIE_SECRET,
-      log: { debug() {}, info() {}, warn() {}, error() {} },
+      log: {
+        warn: (_message, metadata) =>
+          console.warn("Neon Auth warning", providerDiagnostic(metadata)),
+        error: (_message, metadata) =>
+          console.error("Neon Auth error", providerDiagnostic(metadata)),
+      },
       context: async () => {
         const requestHeaders = await headers();
         return {

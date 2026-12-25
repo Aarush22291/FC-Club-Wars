@@ -41,12 +41,12 @@ pnpm test
 pnpm build
 ```
 
-With a fresh isolated loopback PostgreSQL database and its URL set in `TEST_DATABASE_URL`:
+With a loopback PostgreSQL connection set in `TEST_DATABASE_URL` whose owner can create disposable databases and roles:
 
 ```sh
-DATABASE_URL_UNPOOLED="$TEST_DATABASE_URL" pnpm db:migrate
-pnpm db:seed
 pnpm test:integration
+# Optional real browser regression
+TEST_BROWSER=1 pnpm test:integration
 ```
 
 For shared development checks and authorized synthetic Neon smoke, see [Getting started](docs/GETTING_STARTED.md#live-development-checks). For release preparation, see [Deployment](docs/DEPLOYMENT.md#release-preflight).

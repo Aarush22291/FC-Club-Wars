@@ -2,7 +2,7 @@ import { dayQuerySchema, idSchema } from "@/contracts/validation";
 import { protectedRoute } from "@/server/http/route";
 import { validate } from "@/server/http/validation";
 import { listAttendance } from "@/server/services/attendance";
-import { attendanceCsv } from "@/server/services/csv";
+import { attendanceCsvStream } from "@/server/services/csv";
 
 export const GET = protectedRoute("ADMIN", async (request, _params, actor) => {
   const query = new URL(request.url).searchParams;
@@ -12,7 +12,7 @@ export const GET = protectedRoute("ADMIN", async (request, _params, actor) => {
     day,
     validate(idSchema.optional(), query.get("teamId") ?? undefined),
   );
-  return new Response(attendanceCsv(rows), {
+  return new Response(attendanceCsvStream(rows), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="attendance-day-${day}.csv"`,

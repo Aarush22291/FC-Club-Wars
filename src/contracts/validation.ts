@@ -13,7 +13,12 @@ export const versionQuerySchema = z
   .regex(/^[1-9]\d*$/)
   .transform(Number)
   .pipe(versionSchema);
-export const reasonSchema = z.string().trim().max(500).optional();
+export const reasonSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .transform((value) => value || undefined)
+  .optional();
 export const memberInputSchema = z.union([
   z.strictObject({ name: nameSchema }),
   z.strictObject({ existingMemberId: idSchema }),
@@ -129,3 +134,10 @@ export const evaluationSchema = z.strictObject({
   version: versionSchema.optional(),
 });
 export const visibilitySchema = z.strictObject({ public: z.boolean() });
+
+export const activationSchema = z.strictObject({
+  version: versionSchema,
+  expectedActive: z
+    .strictObject({ id: idSchema, version: versionSchema })
+    .nullable(),
+});

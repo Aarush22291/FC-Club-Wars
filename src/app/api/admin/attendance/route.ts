@@ -1,3 +1,4 @@
+import { jsonPage, readListPage } from "@/server/http/pagination";
 import {
   attendanceInputSchema,
   dayQuerySchema,
@@ -10,12 +11,15 @@ import { listAttendance, markAttendance } from "@/server/services/attendance";
 
 export const GET = protectedRoute("ADMIN", async (request, _params, actor) => {
   const query = new URL(request.url).searchParams;
-  return jsonData(
+  const page = readListPage(request);
+  return jsonPage(
     await listAttendance(
       actor,
       validate(dayQuerySchema, query.get("day")),
       validate(idSchema.optional(), query.get("teamId") ?? undefined),
+      page,
     ),
+    page,
   );
 });
 export const PUT = protectedRoute("ADMIN", async (request, _params, actor) =>

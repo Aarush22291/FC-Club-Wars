@@ -1,6 +1,7 @@
 import "server-only";
+import type { ListPage } from "@/server/http/pagination";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type {
   Approval,
   Day,
@@ -15,6 +16,7 @@ import type { z } from "zod";
 import { getDb } from "@/db";
 import { appUsers, members, payments, roster, teams } from "@/db/schema";
 import { ApiError } from "@/server/http/errors";
+import { providerIdentity } from "@/server/auth/provider-identity";
 import { requireRole } from "@/server/auth/policy";
 import {
   bumpTeam,
@@ -39,12 +41,13 @@ export function logoUrl(team: Pick<TeamRow, "id" | "logoKey">) {
   return `/api/teams/${team.id}/logo?v=${revision}`;
 }
 
-async function summaries(db: Reader, rows: TeamRow[]): Promise<TeamSummary[]> {
+async function summaries(db: Reader, rows: TeamRow[]) {
   if (!rows.length) return [];
   const latest = await db
     .selectDistinctOn([payments.teamId], {
       teamId: payments.teamId,
       status: payments.status,
+      reason: payments.reason,
     })
     .from(payments)
     .where(
@@ -54,17 +57,27 @@ async function summaries(db: Reader, rows: TeamRow[]): Promise<TeamSummary[]> {
       ),
     )
     .orderBy(payments.teamId, desc(payments.createdAt), desc(payments.id));
-  const statuses = new Map(
-    latest.map((payment) => [payment.teamId, payment.status]),
-  );
+  const statuses = new Map(latest.map((payment) => [payment.teamId, payment]));
   return rows.map((team) => ({
-    id: team.id,
-    name: team.name,
-    logoUrl: logoUrl(team),
-    approvalStatus: team.approvalStatus,
-    paymentStatus: statuses.get(team.id) ?? "NOT_SUBMITTED",
-    version: team.version,
+    summary: {
+      id: team.id,
+      name: team.name,
+      logoUrl: logoUrl(team),
+      approvalStatus: team.approvalStatus,
+      paymentStatus: statuses.get(team.id)?.status ?? "NOT_SUBMITTED",
+      version: team.version,
+    } satisfies TeamSummary,
+    paymentReason:
+      statuses.get(team.id)?.status === "REJECTED"
+        ? statuses.get(team.id)!.reason
+        : null,
   }));
+}
+async function teamSummaries(
+  db: Reader,
+  rows: TeamRow[],
+): Promise<TeamSummary[]> {
+  return (await summaries(db, rows)).map((entry) => entry.summary);
 }
 
 async function findTeam(db: Reader, id: string): Promise<TeamRow> {
@@ -125,18 +138,12 @@ export async function teamDetail(
   db: Reader,
   team: TeamRow,
 ): Promise<TeamDetail> {
-  const [summary] = await summaries(db, [team]);
+  const [{ summary, paymentReason }] = await summaries(db, [team]);
   const rows = await rosterRows(db, team.id);
-  const [payment] = await db
-    .select({ reason: payments.reason, status: payments.status })
-    .from(payments)
-    .where(eq(payments.teamId, team.id))
-    .orderBy(desc(payments.createdAt), desc(payments.id))
-    .limit(1);
   return {
     ...summary,
     constantsLocked: team.constantsLocked,
-    paymentReason: payment?.status === "REJECTED" ? payment.reason : null,
+    paymentReason,
     rosters: [dayRoster(team, rows, 1), dayRoster(team, rows, 2)],
   };
 }
@@ -152,7 +159,7 @@ export async function getTeamDetail(actor: Me, teamId: string) {
   );
 }
 
-export async function listTeams(actor: Me, status?: Approval) {
+export async function listTeams(actor: Me, status?: Approval, page?: ListPage) {
   requireRole(actor, "ADMIN");
   return getDb().transaction(
     async (tx) => {
@@ -165,8 +172,10 @@ export async function listTeams(actor: Me, status?: Approval) {
             status ? eq(teams.approvalStatus, status) : undefined,
           ),
         )
-        .orderBy(asc(teams.name));
-      return summaries(tx, rows);
+        .orderBy(asc(teams.name), asc(teams.id))
+        .limit(page?.take ?? 2147483647)
+        .offset(page?.offset ?? 0);
+      return teamSummaries(tx, rows);
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -175,10 +184,9 @@ export async function listTeams(actor: Me, status?: Approval) {
 export async function registerTeam(identityId: string, name: string) {
   try {
     return await getDb().transaction(async (tx) => {
-      await tx
-        .insert(appUsers)
-        .values({ id: identityId, role: "REP" })
-        .onConflictDoNothing();
+      await tx.execute(
+        sql`insert into app_users (id, role) values (${identityId}, 'REP') on conflict do nothing`,
+      );
       const [account] = await tx
         .select()
         .from(appUsers)
@@ -232,19 +240,12 @@ export async function createTeam(
   try {
     return await getDb().transaction(async (tx) => {
       await lockActor(tx, actor);
-      const result = await tx.execute(
-        sql`select id from neon_auth."user" where id::text = ${representativeId}`,
+      const identity = await providerIdentity(tx, representativeId);
+      if (identity.id !== representativeId)
+        throw new ApiError(404, "NOT_FOUND", "Identity not found.");
+      await tx.execute(
+        sql`insert into app_users (id, role) values (${representativeId}, 'REP') on conflict do nothing`,
       );
-      if (!result.rows.length)
-        throw new ApiError(
-          404,
-          "NOT_FOUND",
-          "Representative identity not found.",
-        );
-      await tx
-        .insert(appUsers)
-        .values({ id: representativeId, role: "REP" })
-        .onConflictDoNothing();
       const [account] = await tx
         .select()
         .from(appUsers)
@@ -260,7 +261,7 @@ export async function createTeam(
         .insert(teams)
         .values({ name, representativeId })
         .returning();
-      return (await summaries(tx, [team]))[0];
+      return (await teamSummaries(tx, [team]))[0];
     });
   } catch (error) {
     if (isUniqueViolation(error))
@@ -288,13 +289,13 @@ export async function updateTeam(
           "FORBIDDEN",
           "Ask an administrator to change your approved club name.",
         );
-      if (team.name === name) return (await summaries(tx, [team]))[0];
+      if (team.name === name) return (await teamSummaries(tx, [team]))[0];
       const [updated] = await tx
         .update(teams)
         .set({ name, version: team.version + 1, updatedAt: new Date() })
         .where(eq(teams.id, teamId))
         .returning();
-      return (await summaries(tx, [updated]))[0];
+      return (await teamSummaries(tx, [updated]))[0];
     });
   } catch (error) {
     if (isUniqueViolation(error))
@@ -329,14 +330,14 @@ export async function reviewApproval(
       })
       .where(eq(teams.id, teamId))
       .returning();
-    return (await summaries(tx, [updated]))[0];
+    return (await teamSummaries(tx, [updated]))[0];
   });
 }
 
-export async function archiveTeam(actor: Me, teamId: string) {
+export async function archiveTeam(actor: Me, teamId: string, version: number) {
   requireRole(actor, "ADMIN");
   await getDb().transaction(async (tx) => {
-    const team = await lockTeam(tx, actor, teamId);
+    const team = await lockTeam(tx, actor, teamId, version);
     await tx
       .update(teams)
       .set({
@@ -401,9 +402,75 @@ export async function putConstants(
         "The constant roster is locked.",
       );
     }
-    const selected: Member[] = [];
-    for (const input of inputs)
-      selected.push(await resolveMember(tx, teamId, input));
+    const ids = inputs.flatMap((input) =>
+      "existingMemberId" in input ? [input.existingMemberId] : [],
+    );
+    const names = inputs.flatMap((input) =>
+      "name" in input ? [input.name] : [],
+    );
+    const existing = await tx
+      .select({
+        id: members.id,
+        name: members.name,
+        version: members.version,
+        normalized: sql<string>`lower(${members.name})`,
+      })
+      .from(members)
+      .where(
+        and(
+          eq(members.teamId, teamId),
+          or(
+            ids.length ? inArray(members.id, ids) : undefined,
+            names.length
+              ? sql`lower(${members.name}) in (${sql.join(
+                  names.map((name) => sql`lower(${name})`),
+                  sql`, `,
+                )})`
+              : undefined,
+          ),
+        ),
+      );
+    const normalized = names.length
+      ? (
+          await tx.execute<{ name: string; normalized: string }>(
+            sql`select name, lower(name) as normalized from unnest(array[${sql.join(
+              names.map((name) => sql`${name}::text`),
+              sql`, `,
+            )}]) as n(name)`,
+          )
+        ).rows
+      : [];
+    const byId = new Map(existing.map((member) => [member.id, member]));
+    const byName = new Map(
+      existing.map((member) => [member.normalized, member]),
+    );
+    const normalization = new Map(
+      normalized.map((entry) => [entry.name, entry.normalized]),
+    );
+    if (ids.some((id) => !byId.has(id)))
+      throw new ApiError(404, "NOT_FOUND", "Member not found.");
+    const missing = new Map(
+      normalized
+        .filter((entry) => !byName.has(entry.normalized))
+        .map((entry) => [entry.normalized, entry.name]),
+    );
+    if (missing.size) {
+      const inserted = await tx
+        .insert(members)
+        .values([...missing.values()].map((name) => ({ teamId, name })))
+        .returning({
+          id: members.id,
+          name: members.name,
+          version: members.version,
+          normalized: sql<string>`lower(${members.name})`,
+        });
+      for (const member of inserted) byName.set(member.normalized, member);
+    }
+    const selected: Member[] = inputs.map((input) =>
+      "existingMemberId" in input
+        ? byId.get(input.existingMemberId)!
+        : byName.get(normalization.get(input.name)!)!,
+    );
     if (new Set(selected.map((member) => member.id)).size !== 4)
       throw new ApiError(
         422,
@@ -422,6 +489,15 @@ export async function putConstants(
         "ROSTER_LIMIT",
         "A constant member cannot also be a variable member.",
       );
+    const existingConstants = rows.filter((row) => row.day === 0);
+    if (
+      team.constantsLocked &&
+      existingConstants.length === 4 &&
+      existingConstants.every((row) =>
+        selected.some((member) => member.id === row.id),
+      )
+    )
+      return teamDetail(tx, team);
     await tx
       .delete(roster)
       .where(and(eq(roster.teamId, teamId), eq(roster.day, 0)));

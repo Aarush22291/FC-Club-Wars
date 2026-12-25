@@ -1,68 +1,14 @@
-"use client";
-
-import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { authClient } from "@/lib/auth-client";
-
-export default function Login() {
-  const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPending(true);
-    setError("");
-    const form = new FormData(event.currentTarget);
-    try {
-      const result = await authClient.signIn.email({
-        email: String(form.get("email")),
-        password: String(form.get("password")),
-      });
-      if (result.error) throw new Error("Sign-in failed");
-      router.replace("/dashboard");
-      router.refresh();
-    } catch {
-      setError("Unable to sign in. Check your credentials and try again.");
-      setPending(false);
-    }
-  }
-
-  return (
-    <>
-      <h1>Sign in</h1>
-      <form onSubmit={signIn}>
-        <p>
-          <label htmlFor="email">Email</label>
-          <br />
-          <input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-          />
-        </p>
-        <p>
-          <label htmlFor="password">Password</label>
-          <br />
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-        </p>
-        {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={pending}>
-          {pending ? "Signing in…" : "Sign in"}
-        </button>
-      </form>
-      <p>
-        <Link href="/register">Register your club</Link>
-      </p>
-    </>
-  );
+import { LoginForm } from "@/components/login-form";
+export default async function Login({
+  searchParams,
+}: {
+  searchParams: Promise<{ returnTo?: string | string[] }>;
+}) {
+  const requested = (await searchParams).returnTo;
+  const returnTo =
+    typeof requested === "string" &&
+    /^\/(admin|team|judge|pending|dashboard)(?:\/[^?#\\]*)?$/.test(requested)
+      ? requested
+      : "/dashboard";
+  return <LoginForm returnTo={returnTo} />;
 }

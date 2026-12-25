@@ -8,28 +8,77 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
-import { api, ClientApiError } from "@/lib/api-client";
+import { usePathname } from "next/navigation";
+import { apiResult, ClientApiError } from "@/lib/api-client";
 
 export function useApi<T>(
   path: string | null,
   retainOnError?: (error: Error) => boolean,
+  initial?: { data: T; etag?: string | null; nextOffset?: number | null },
 ) {
+  const initialPath = useRef(path);
+  const hasInitial = useRef(initial !== undefined);
   const [result, setResult] = useState<{
     path: string;
     revision: number;
     data: T | null;
     error: Error | null;
-  } | null>(null);
+    etag: string | null;
+    nextOffset: number | null;
+  } | null>(() =>
+    initial && path
+      ? {
+          path,
+          revision: 0,
+          data: initial.data,
+          error: null,
+          etag: initial.etag ?? null,
+          nextOffset: initial.nextOffset ?? null,
+        }
+      : null,
+  );
   const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision((current) => current + 1), []);
-
+  const requestedRevision = useRef(0);
+  const waiters = useRef<{ revision: number; resolve: () => void }[]>([]);
   useEffect(() => {
-    if (!path) return;
+    if (result?.path !== path) return;
+    const ready = waiters.current.filter(
+      (waiter) => waiter.revision <= result.revision,
+    );
+    waiters.current = waiters.current.filter(
+      (waiter) => waiter.revision > result.revision,
+    );
+    ready.forEach((waiter) => waiter.resolve());
+  }, [result, path]);
+  const refresh = useCallback((): Promise<void> => {
+    if (!path) return Promise.resolve();
+    return new Promise((resolve) => {
+      const next = ++requestedRevision.current;
+      waiters.current.push({ revision: next, resolve });
+      setRevision(next);
+    });
+  }, [path]);
+
+  useEffect(
+    () => () => {
+      // Resolve pending mutation refreshes when this screen unmounts.
+      waiters.current.splice(0).forEach((waiter) => waiter.resolve());
+    },
+    [],
+  );
+  useEffect(() => {
+    if (initialPath.current !== path) hasInitial.current = false;
+    if (!path) {
+      waiters.current.splice(0).forEach((waiter) => waiter.resolve());
+      return;
+    }
+    if (revision === 0 && initialPath.current === path && hasInitial.current)
+      return;
     const controller = new AbortController();
-    api<T>(path, { signal: controller.signal })
-      .then((data) => {
+    apiResult<T>(path, { signal: controller.signal })
+      .then(({ data, etag, nextOffset }) => {
         if (!controller.signal.aborted)
-          setResult({ path, revision, data, error: null });
+          setResult({ path, revision, data, etag, nextOffset, error: null });
       })
       .catch((failure: Error) => {
         if (!controller.signal.aborted)
@@ -41,6 +90,8 @@ export function useApi<T>(
                 ? previous.data
                 : null,
             error: failure,
+            etag: null,
+            nextOffset: null,
           }));
       });
     return () => controller.abort();
@@ -50,14 +101,28 @@ export function useApi<T>(
   const data = current?.data ?? null;
   const error = loading && !retainOnError ? null : (current?.error ?? null);
   const refreshing = loading && current !== null;
-  return { data, error, loading, refreshing, refresh };
+  return {
+    data,
+    error,
+    loading,
+    refreshing,
+    refresh,
+    etag: current?.etag ?? null,
+    nextOffset: current?.nextOffset ?? null,
+  };
 }
 
-export function useMutation(onSuccess?: () => void) {
+export function useMutation(onSuccess?: () => void | Promise<unknown>) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [saved, setSaved] = useState(false);
   const busy = useRef(false);
+  const reset = () => {
+    if (!busy.current) {
+      setError(null);
+      setSaved(false);
+    }
+  };
   async function run(task: () => Promise<unknown>) {
     if (busy.current) return false;
     busy.current = true;
@@ -67,7 +132,7 @@ export function useMutation(onSuccess?: () => void) {
     try {
       await task();
       setSaved(true);
-      onSuccess?.();
+      await onSuccess?.();
       return true;
     } catch (failure) {
       setError(
@@ -79,10 +144,11 @@ export function useMutation(onSuccess?: () => void) {
       setPending(false);
     }
   }
-  return { pending, error, saved, run };
+  return { pending, error, saved, run, reset };
 }
 
 export function ErrorNotice({ error }: { error: Error | null }) {
+  const pathname = usePathname();
   if (!error) return null;
   return (
     <div role="alert" className="notice error">
@@ -97,7 +163,9 @@ export function ErrorNotice({ error }: { error: Error | null }) {
         </ul>
       )}
       {error instanceof ClientApiError && error.status === 401 && (
-        <Link href="/login">Sign in again</Link>
+        <Link href={`/login?returnTo=${encodeURIComponent(pathname)}`}>
+          Sign in again
+        </Link>
       )}
     </div>
   );

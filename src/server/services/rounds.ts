@@ -1,4 +1,5 @@
 import "server-only";
+import type { ListPage } from "@/server/http/pagination";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Round, Me } from "@/contracts/models";
 import type {
@@ -21,7 +22,7 @@ import {
 type RoundInput = z.infer<typeof roundCreateSchema>;
 type RoundUpdate = z.infer<typeof roundUpdateSchema>;
 
-async function roundDtos(
+export async function roundDtos(
   db: Reader,
   rows: (typeof rounds.$inferSelect)[],
 ): Promise<Round[]> {
@@ -36,27 +37,34 @@ async function roundDtos(
       ),
     )
     .orderBy(asc(criteria.order));
+  const byRound = Map.groupBy(items, (item) => item.roundId);
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
     order: row.order,
     isActive: row.isActive,
     version: row.version,
-    criteria: items
-      .filter((item) => item.roundId === row.id)
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        maxScore: item.maxScoreHundredths / 100,
-      })),
+    criteria: (byRound.get(row.id) ?? []).map((item) => ({
+      id: item.id,
+      name: item.name,
+      maxScore: item.maxScoreHundredths / 100,
+    })),
   }));
 }
 
-export async function listRounds(actor: Me) {
+export async function listRounds(actor: Me, page?: ListPage) {
   requireRole(actor, "ADMIN");
   return getDb().transaction(
     async (tx) =>
-      roundDtos(tx, await tx.select().from(rounds).orderBy(asc(rounds.order))),
+      roundDtos(
+        tx,
+        await tx
+          .select()
+          .from(rounds)
+          .orderBy(asc(rounds.order), asc(rounds.id))
+          .limit(page?.take ?? 2147483647)
+          .offset(page?.offset ?? 0),
+      ),
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
 }
@@ -98,16 +106,14 @@ async function insertCriteria(
       "VALIDATION_ERROR",
       "Criterion names must be distinct within a round.",
     );
-  await tx
-    .insert(criteria)
-    .values(
-      items.map((item, index) => ({
-        roundId: id,
-        name: item.name,
-        maxScoreHundredths: Math.round(item.maxScore * 100),
-        order: index + 1,
-      })),
-    );
+  await tx.insert(criteria).values(
+    items.map((item, index) => ({
+      roundId: id,
+      name: item.name,
+      maxScoreHundredths: Math.round(item.maxScore * 100),
+      order: index + 1,
+    })),
+  );
 }
 
 async function assertUnscored(tx: Transaction, id: string) {
@@ -189,17 +195,36 @@ export async function updateRound(actor: Me, id: string, input: RoundUpdate) {
   }
 }
 
-export async function setRoundActive(actor: Me, id: string, active: boolean) {
+export async function setRoundActive(
+  actor: Me,
+  id: string,
+  active: boolean,
+  expected: {
+    version: number;
+    expectedActive: { id: string; version: number } | null;
+  },
+) {
   requireRole(actor, "ADMIN");
   return getDb().transaction(async (tx) => {
     await lockEvent(tx, actor);
     const round = await findRound(tx, id);
+    checkVersion(round.version, expected.version);
+    const [previous] = await tx
+      .select()
+      .from(rounds)
+      .where(eq(rounds.isActive, true));
+    if (
+      (previous?.id ?? null) !== (expected.expectedActive?.id ?? null) ||
+      (previous?.version ?? null) !== (expected.expectedActive?.version ?? null)
+    ) {
+      throw new ApiError(
+        409,
+        "VERSION_CONFLICT",
+        "The active round changed. Reload and retry.",
+      );
+    }
     if (round.isActive === active) return (await roundDtos(tx, [round]))[0];
     if (active) {
-      const [previous] = await tx
-        .select()
-        .from(rounds)
-        .where(eq(rounds.isActive, true));
       if (previous)
         await tx
           .update(rounds)

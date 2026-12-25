@@ -47,13 +47,11 @@ export async function exerciseReviewUi(
       .png()
       .toBuffer();
     const logoForm = rep.getByRole("group", { name: "Club logo", exact: true });
-    await logoForm
-      .locator('input[type="file"]')
-      .setInputFiles({
-        name: "replacement.png",
-        mimeType: "image/png",
-        buffer: image,
-      });
+    await logoForm.locator('input[type="file"]').setInputFiles({
+      name: "replacement.png",
+      mimeType: "image/png",
+      buffer: image,
+    });
     await logoForm.getByRole("button", { name: "Upload" }).click();
     await rep.waitForFunction((previous) => {
       const image = document.querySelector<HTMLImageElement>(
@@ -90,8 +88,59 @@ export async function exerciseReviewUi(
     assert.equal(await dayTwo.getAttribute("aria-pressed"), "true");
     assert.equal(
       detailGets,
-      2,
-      "Expected one initial team detail request and one after mutation.",
+      1,
+      "Expected SSR initial team details and one API refresh after mutation.",
+    );
+
+    await admin.goto(`${baseUrl}/admin/rounds`);
+    const createRound = admin
+      .getByRole("heading", { name: "Configure a round" })
+      .locator("..");
+    await createRound.getByLabel("Name", { exact: true }).fill("Browser round");
+    await createRound.getByLabel("Order", { exact: true }).fill("99");
+    await createRound.getByLabel("Criterion 1 name").fill("Accuracy | clarity");
+    await createRound.getByRole("button", { name: "Create round" }).click();
+    const disposableRound = admin
+      .locator("section")
+      .filter({
+        has: admin.getByRole("heading", {
+          name: "99. Browser round",
+          exact: true,
+        }),
+      });
+    await disposableRound.getByText("Accuracy | clarity · 10").waitFor();
+    admin.once("dialog", (dialog) => void dialog.accept());
+    await disposableRound.getByRole("button", { name: "Remove round" }).click();
+    await disposableRound.waitFor({ state: "hidden" });
+
+    await admin.goto(`${baseUrl}/admin/attendance`);
+    await admin.getByLabel("Club", { exact: true }).selectOption(teamId);
+    const attendance = admin
+      .locator("section")
+      .filter({
+        has: admin.getByRole("heading", { name: clubName, exact: true }),
+      });
+    const attendanceSelect = attendance.locator("select").last();
+    await attendanceSelect.waitFor();
+    const previousMark = await attendanceSelect.inputValue();
+    await attendanceSelect.selectOption(
+      previousMark === "PRESENT" ? "ABSENT" : "PRESENT",
+    );
+    admin.once("dialog", (dialog) => void dialog.dismiss());
+    await admin.getByRole("button", { name: "Day 2", exact: true }).click();
+    assert.equal(
+      await admin
+        .getByRole("button", { name: "Day 1", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    admin.once("dialog", (dialog) => void dialog.accept());
+    await admin.getByRole("button", { name: "Day 2", exact: true }).click();
+    assert.equal(
+      await admin
+        .getByRole("button", { name: "Day 2", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
     );
 
     const publicBoard = await pageFor();
@@ -126,11 +175,39 @@ export async function exerciseReviewUi(
     await publicBoard.unroute("**/api/leaderboard");
 
     const judge = await pageFor("fixture-judge");
+    await judge.goto(`${baseUrl}/judge`);
+    await judge.getByText("Submitted", { exact: false }).first().waitFor();
+    await judge.route("**/api/judge/dashboard", (route) =>
+      route.abort("failed"),
+    );
+    await judge.getByRole("button", { name: "Refresh", exact: true }).click();
+    await judge
+      .getByText("Could not reach the server.", { exact: false })
+      .waitFor();
+    assert.equal(
+      await judge.getByText("Not scored", { exact: false }).count(),
+      0,
+    );
+    await judge.unroute("**/api/judge/dashboard");
+    await judge.getByRole("button", { name: "Refresh", exact: true }).click();
+    await judge.getByText("Submitted", { exact: false }).first().waitFor();
     await judge.goto(`${baseUrl}/judge/teams/${teamId}`);
     const score = judge.getByLabel("C (max 20)");
     await score.fill("19");
+    await judge.route("**/api/judge/dashboard", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await route.continue();
+    });
     await judge.getByRole("button", { name: "Update evaluation" }).click();
     await judge.getByText("Saved.", { exact: true }).waitFor();
+    assert.equal(
+      await judge
+        .getByRole("button", { name: "Update evaluation" })
+        .isDisabled(),
+      true,
+      "Mutation remains locked until refresh completes.",
+    );
+
     await judge.getByRole("button", { name: "Update evaluation" }).waitFor();
     // Wait for the refresh to settle and confirm feedback survived form sync.
     await judge.waitForFunction(

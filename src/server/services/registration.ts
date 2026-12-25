@@ -1,15 +1,13 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
-import { sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { registrationSchema } from "@/contracts/validation";
-import { getDb } from "@/db";
-import { registrationLimits } from "@/db/schema";
 import { getAuth } from "@/server/auth/neon";
 import { getIdentity } from "@/server/auth/session";
 import { ApiError } from "@/server/http/errors";
 import { registerTeam } from "./teams";
+import { limitBucket, maybePruneRateLimits } from "./rate-limit";
 
 // Trust client addresses only from a platform or explicitly configured ingress
 // that overwrites this header. Never use an arbitrary X-Forwarded-For value.
@@ -29,27 +27,6 @@ function trustedClientIp(request: Request): string | undefined {
     );
   }
   return value;
-}
-
-async function limitBucket(key: string, limit: number) {
-  const windowStart = new Date(Math.floor(Date.now() / 600_000) * 600_000);
-  const [row] = await getDb()
-    .insert(registrationLimits)
-    .values({ key, windowStart, count: 1 })
-    .onConflictDoUpdate({
-      target: registrationLimits.key,
-      set: {
-        windowStart: sql`greatest(${registrationLimits.windowStart}, excluded.window_start)`,
-        count: sql`case when ${registrationLimits.windowStart} >= excluded.window_start then least(${registrationLimits.count}, ${limit}) + 1 else 1 end`,
-      },
-    })
-    .returning({ count: registrationLimits.count });
-  if (row.count > limit)
-    throw new ApiError(
-      429,
-      "RATE_LIMITED",
-      "Too many registration attempts. Try again later.",
-    );
 }
 
 async function limitAnonymousRegistration(email: string, request: Request) {
@@ -86,6 +63,7 @@ export async function register(
       "Sign in or supply credentials to register.",
     );
 
+  await maybePruneRateLimits();
   await limitAnonymousRegistration(input.email, request);
   const { data, error } = await getAuth().signUp.email({
     email: input.email,

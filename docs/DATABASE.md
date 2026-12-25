@@ -1,6 +1,6 @@
 # Database
 
-[Schema](../src/db/schema.ts) is the authoritative Drizzle definition. The application uses PostgreSQL on Neon. Four checked-in SQL migrations define the current application-owned tables; Neon Auth manages its own identity and session schema separately.
+[Schema](../src/db/schema.ts) is the authoritative Drizzle definition. The application uses PostgreSQL on Neon. Five checked-in SQL migrations define the current application-owned tables; Neon Auth manages its own identity and session schema separately.
 
 ## Connection and query pattern
 
@@ -42,7 +42,7 @@ Columns below use SQL names. All fields are required unless marked nullable; all
 | `members`             | `id` UUID PK, `team_id` FK teams restrict, `name` text, `version` default 1, `created_at`, `updated_at` default now; unique (team_id,id) for composite FKs.                                                                                                                                                                                                                                                                                                      |
 | `roster`              | `team_id`, `member_id` UUID, `day` integer; composite PK (team_id,member_id,day), composite FK (team_id,member_id) to members restrict, check day IN (0,1,2), index (team_id,day). Day zero is the shared constant roster.                                                                                                                                                                                                                                       |
 | `payments`            | `id` UUID PK, `team_id` FK teams restrict, `evidence_key` text unique, `status` payment_status default PENDING, nullable `reviewed_by` FK app_users, `reviewed_at`, `reason`; `version` default 1, `created_at` default now; indexes (team_id,created_at), status.                                                                                                                                                                                               |
-| `registration_limits` | `key` text PK, `window_start` timestamptz, `count` integer. Stores hashed normalized-email and trusted-client-IP attempt buckets; the obsolete global key is no longer consulted.                                                                                                                                                                                                                                                                                |
+| `registration_limits` | `key` text PK, `window_start` timestamptz, `count` integer. Stores hashed normalized-email, trusted-client-IP and upload attempt buckets. A window index supports bounded opportunistic deletion of buckets older than one day; the obsolete global key is no longer consulted.                                                                                                                                                                                  |
 
 Managed `neon_auth."user"` is queried by authorized provisioning/listing for `id`, `name`, `email`. There is no app migration or FK to Neon-managed tables. Role enum is ADMIN/JUDGE/REP; approval enum is PENDING/APPROVED/REJECTED; payment enum is PENDING/VERIFIED/REJECTED. NOT_SUBMITTED is a computed DTO value.
 
@@ -74,12 +74,13 @@ For example, roster capacity must be checked inside the same team-locked transac
 
 ## Migrations
 
-| Existing migration                                                          | Scope                                                                            |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [0000_silly_bastion.sql](../drizzle/0000_silly_bastion.sql)                 | App roles and teams foundation                                                   |
-| [0001_registration_teams.sql](../drizzle/0001_registration_teams.sql)       | Registration, members, roster, payments and related team state                   |
-| [0002_event_operations.sql](../drizzle/0002_event_operations.sql)           | Attendance, event settings, rounds, assignments and scores                       |
-| [0003_certain_captain_stacy.sql](../drizzle/0003_certain_captain_stacy.sql) | Add updated_at indexes on teams, rounds and evaluations for leaderboard metadata |
+| Existing migration                                                          | Scope                                                                                      |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [0000_silly_bastion.sql](../drizzle/0000_silly_bastion.sql)                 | App roles and teams foundation                                                             |
+| [0001_registration_teams.sql](../drizzle/0001_registration_teams.sql)       | Registration, members, roster, payments and related team state                             |
+| [0002_event_operations.sql](../drizzle/0002_event_operations.sql)           | Attendance, event settings, rounds, assignments and scores                                 |
+| [0003_certain_captain_stacy.sql](../drizzle/0003_certain_captain_stacy.sql) | Add updated_at indexes on teams, rounds and evaluations for leaderboard metadata           |
+| [0004_smiling_random.sql](../drizzle/0004_smiling_random.sql)               | Account insert RLS, same-team member-name unique index and expired-rate-limit window index |
 
 Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/) and applied records in `drizzle.__drizzle_migrations`. Migration 0002 inserts the initial private event settings row. Migration files already applied to an environment are immutable history. The [release check](../scripts/release-check.ts) verifies exact SQL hashes and journal ordering.
 
@@ -92,11 +93,11 @@ Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/)
 5. Apply first to a fresh disposable local database using the direct URL, run seed and integration checks, then apply to the approved development or staging branch using `doppler run -- pnpm db:migrate`.
 6. Review grants for new tables and run preflight on the chosen inactive event environment. Include the schema/change history with the application release.
 
-Neon branch resources require their own connection settings and Auth configuration. Consult [Neon branching](https://neon.com/docs/introduction/branching) and [Neon Auth](https://neon.com/docs/auth/quick-start/nextjs-api-only). The shared development branch previously had the first three migrations. The new additive timestamp-index migration requires review and application before release preflight. The default main branch was reserved for approved release in the `club-wars-implementation-plan/phases/P05_P06_INTEGRATION_RELEASE_HANDOFF.md`.
+Neon branch resources require their own connection settings and Auth configuration. Consult [Neon branching](https://neon.com/docs/introduction/branching) and [Neon Auth](https://neon.com/docs/auth/quick-start/nextjs-api-only). The shared development branch previously had the first three migrations. Migrations 0003–0004 and updated grants require schema-owner review and application before release preflight. The default main branch was reserved for approved release in the `club-wars-implementation-plan/phases/P05_P06_INTEGRATION_RELEASE_HANDOFF.md`.
 
 ## Runtime database role
 
-[scripts/grant-runtime-role.sql](../scripts/grant-runtime-role.sql) is run by an authorized migration owner after creating a separate LOGIN role without schema owner or neon_superuser membership. It grants only the operations needed on application tables and selects on three managed identity columns. It denies runtime schema creation, role updates and deletion of retained teams, attendance and evaluations. For example, once the authorized role and a direct connection are supplied to psql:
+[scripts/grant-runtime-role.sql](../scripts/grant-runtime-role.sql) is run by an authorized migration owner after creating a separate LOGIN role without schema owner or neon_superuser membership. It grants only the operations needed on application tables and selects on three managed identity columns. It denies runtime schema creation, role updates, direct administrative account insertion and deletion/truncation of retained records. App account insertion is column-scoped and row-level security permits only active REP/JUDGE inserts for non-owner runtime roles. Rate-limit deletion is explicitly permitted for expired bucket cleanup. Reapply the grant script after migration 0004, before enabling the new runtime code. Review existing same-team case-insensitive duplicate names before creating the new unique index. For example, once the authorized role and a direct connection are supplied to psql:
 
 ```sh
 psql --set=runtime_role=club_wars_runtime --file=scripts/grant-runtime-role.sql

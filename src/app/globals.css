@@ -78,7 +78,7 @@ button:disabled {
   cursor: not-allowed;
 }
 :focus-visible {
-  outline: 3px solid #d39a12;
+  outline: 3px solid #0a3b73;
   outline-offset: 3px;
 }
 .notice {
@@ -139,4 +139,15 @@ td {
   display: inline-grid;
   place-items: center;
   vertical-align: middle;
+}
+
+button[aria-pressed="true"] {
+  background: #0a3b73;
+  color: white;
+  border: 2px solid #0a3b73;
+}
+button[aria-pressed="false"] {
+  background: white;
+  color: #0a3b73;
+  border: 2px solid #0a3b73;
 }

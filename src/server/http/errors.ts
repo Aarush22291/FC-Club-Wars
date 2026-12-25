@@ -1,3 +1,4 @@
+import { diagnostic } from "./diagnostics";
 import { randomUUID } from "node:crypto";
 import type { ApiErrorBody, ApiErrorCode, ApiSuccess } from "@/contracts/http";
 
@@ -17,15 +18,18 @@ export function jsonData<T>(data: T, status = 200): Response {
   const body: ApiSuccess<T> = { data };
   return Response.json(body, {
     status,
-    headers: { "Cache-Control": "no-store" },
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
   });
 }
 
 export function errorResponse(error: unknown): Response {
   const requestId = randomUUID();
   const known = error instanceof ApiError;
-  if (!known) {
-    console.error("API request failed", { requestId });
+  if (!known || error.status >= 500) {
+    console.error("API request failed", { requestId, ...diagnostic(error) });
   }
   const body: ApiErrorBody = {
     error: {
@@ -37,6 +41,9 @@ export function errorResponse(error: unknown): Response {
   };
   return Response.json(body, {
     status: known ? error.status : 500,
-    headers: { "Cache-Control": "no-store" },
+    headers: {
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
   });
 }

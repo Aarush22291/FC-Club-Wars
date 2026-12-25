@@ -13,6 +13,7 @@ export type Me = {
   role: Role;
   teamId?: string;
   approvalStatus?: Approval;
+  approvalReason?: string | null;
 };
 
 export type TeamSummary = {

@@ -20,7 +20,12 @@ const runId = randomBytes(5).toString("hex");
 class Session {
   cookies = new Map<string, string>();
 
-  async call(path: string, method = "GET", body?: unknown) {
+  async call(
+    path: string,
+    method = "GET",
+    body?: unknown,
+    headers?: Record<string, string>,
+  ) {
     const cookie = [...this.cookies]
       .map(([key, value]) => `${key}=${value}`)
       .join("; ");
@@ -29,6 +34,7 @@ class Session {
       redirect: "manual",
       headers: {
         Origin: origin,
+        ...headers,
         ...(cookie ? { Cookie: cookie } : {}),
         ...(body !== undefined && !(body instanceof FormData)
           ? { "Content-Type": "application/json" }
@@ -51,6 +57,18 @@ class Session {
       else this.cookies.set(key, value);
     }
     return response;
+  }
+  async collection<T>(path: string): Promise<T[]> {
+    const rows: T[] = [];
+    const url = new URL(path, origin);
+    let offset: string | null = null;
+    do {
+      if (offset) url.searchParams.set("offset", offset);
+      const response = await this.call(url.pathname + url.search);
+      rows.push(...(await data<T[]>(response)));
+      offset = response.headers.get("x-next-offset");
+    } while (offset);
+    return rows;
   }
 }
 
@@ -124,6 +142,8 @@ async function main() {
     judgeCredentials = credentials("judge");
   let adminReady = false;
   let activeRoundId: string | undefined;
+  let publishedBySmoke = false;
+  let failed = false;
   try {
     assert.equal((await anon.call("/api/me")).status, 401);
     assert.equal((await anon.call("/api/leaderboard")).status, 403);
@@ -166,6 +186,12 @@ async function main() {
     );
     assert.equal(provision.status, 0, "Admin provision failed.");
     adminReady = true;
+    assert.ok(
+      !(await admin.collection<Round>("/api/admin/rounds")).some(
+        (round) => round.isActive,
+      ),
+      "Finish the current round before smoke rehearsal.",
+    );
     const judgeUser = await createStaffIdentity(judge, judgeCredentials);
     await data(
       await admin.call("/api/admin/judges", "POST", { userId: judgeUser.id }),
@@ -236,8 +262,10 @@ async function main() {
       "Live private object storage, payment review and evidence access passed.",
     );
 
-    const roundsBefore = await data<Round[]>(
-      await admin.call("/api/admin/rounds"),
+    const roundsBefore = await admin.collection<Round>("/api/admin/rounds");
+    assert.ok(
+      !roundsBefore.some((round) => round.isActive),
+      "Finish the current round before smoke rehearsal.",
     );
     const order = Math.max(0, ...roundsBefore.map((round) => round.order)) + 1;
     const round = await data<Round>(
@@ -250,18 +278,28 @@ async function main() {
     );
     activeRoundId = round.id;
     await data(
-      await admin.call(`/api/admin/rounds/${round.id}/activate`, "POST"),
-    );
-    const existingAssignments = await data<
-      { judgeId: string; teamId: string }[]
-    >(await admin.call("/api/admin/judge-assignments"));
-    await data(
-      await admin.call("/api/admin/judge-assignments", "PUT", {
-        assignments: [
-          ...existingAssignments,
-          { judgeId: judgeUser.id, teamId: team.teamId },
-        ],
+      await admin.call(`/api/admin/rounds/${round.id}/activate`, "POST", {
+        version: round.version,
+        expectedActive: null,
       }),
+    );
+    const assignmentResponse = await admin.call("/api/admin/judge-assignments");
+    const assignmentTag = assignmentResponse.headers.get("etag");
+    assert.ok(assignmentTag);
+    const existingAssignments =
+      await data<{ judgeId: string; teamId: string }[]>(assignmentResponse);
+    await data(
+      await admin.call(
+        "/api/admin/judge-assignments",
+        "PUT",
+        {
+          assignments: [
+            ...existingAssignments,
+            { judgeId: judgeUser.id, teamId: team.teamId },
+          ],
+        },
+        { "If-Match": assignmentTag },
+      ),
     );
     const evaluationPath = `/api/judge/evaluations/${team.teamId}/${round.id}`;
     const evaluation = await data<Evaluation>(
@@ -277,6 +315,7 @@ async function main() {
     );
     assert.equal(edited.id, evaluation.id);
     assert.equal(edited.version, 2);
+    publishedBySmoke = true;
     await data(
       await admin.call("/api/admin/settings/leaderboard", "PATCH", {
         public: true,
@@ -306,31 +345,54 @@ async function main() {
         roundCount: roundsBefore.length + 1,
       });
     }
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
-    if (adminReady) {
-      assert.equal(
-        (
-          await admin.call("/api/admin/settings/leaderboard", "PATCH", {
-            public: false,
-          })
-        ).status,
-        200,
-      );
-      assert.equal((await anon.call("/api/leaderboard")).status, 403);
+    const cleanupErrors: unknown[] = [];
+    if (adminReady && activeRoundId) {
+      try {
+        if (publishedBySmoke)
+          await data(
+            await admin.call("/api/admin/settings/leaderboard", "PATCH", {
+              public: false,
+            }),
+          );
+        if (publishedBySmoke)
+          assert.equal((await anon.call("/api/leaderboard")).status, 403);
+      } catch (error) {
+        cleanupErrors.push(error);
+        console.error("Smoke leaderboard cleanup failed.");
+      }
+      try {
+        const rounds = await admin.collection<Round>("/api/admin/rounds");
+        const current = rounds.find(
+          (round) => round.id === activeRoundId && round.isActive,
+        );
+        if (current)
+          await data(
+            await admin.call(
+              `/api/admin/rounds/${current.id}/deactivate`,
+              "POST",
+              {
+                version: current.version,
+                expectedActive: { id: current.id, version: current.version },
+              },
+            ),
+          );
+      } catch (error) {
+        cleanupErrors.push(error);
+        console.error("Smoke round cleanup failed.");
+      }
     }
-    if (activeRoundId)
-      assert.equal(
-        (
-          await admin.call(
-            `/api/admin/rounds/${activeRoundId}/deactivate`,
-            "POST",
-          )
-        ).status,
-        200,
+    if (cleanupErrors.length && !failed)
+      throw new Error(
+        "Smoke finished with cleanup failures. Check event state.",
       );
-    console.log(
-      "Smoke finished; leaderboard hidden and smoke round deactivated if created.",
-    );
+    if (!cleanupErrors.length)
+      console.log(
+        "Smoke cleanup finished; synthetic records are retained for review.",
+      );
   }
 }
 

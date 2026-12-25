@@ -34,11 +34,11 @@ For provider details see [Neon branch documentation](https://neon.com/docs/intro
 
 ### Image payload compatibility
 
-Vercel's current default function request and nonstreaming response body limit is 4.5 MB. The app accepts 5 MiB images plus multipart overhead and [objectResponse](../src/server/storage/objects.ts) currently buffers images. Candidates for resolving this include an approved smaller end-to-end image ceiling, adjusted hosting/streaming strategy, or the Vercel plan-dependent larger-request beta with a separate response-side solution. This requires a contract/hosting decision and boundary-size tests before production. The current upload endpoints have no direct-to-storage client upload flow. See [Vercel function limits](https://vercel.com/docs/functions/limitations).
+Vercel's default function payload ceiling is 4.5 MB. The app now enforces 4 MiB per image plus 64 KiB multipart overhead (4,259,840 bytes), within that default ceiling. Downloads use S3 response streaming rather than full buffering, including legacy stored images. Boundary-size and legibility checks still need validation on the selected staging host. See [Vercel function limits](https://vercel.com/docs/functions/limitations).
 
 ## CI/CD and migration process
 
-[backend-ci.yml](../.github/workflows/backend-ci.yml) is supplied for pushes and pull requests. It provisions Postgres 16, checks out source, uses pnpm/Node 24 and runs frozen install, lint, typecheck, unit tests, production build, local migration/seed and integration tests. It uses isolated test credentials and no live Doppler secrets.
+[backend-ci.yml](../.github/workflows/backend-ci.yml) is supplied for pushes and pull requests. It provisions Postgres 16, checks out source, uses pnpm/Node 24 and runs frozen install, lint, typecheck, unit tests, production build, local migration/seed and integration tests. It uses isolated test credentials and no live Doppler secrets. The integration harness creates a disposable database and restricted non-owner runtime role, applies migrations/grants, asserts the role cannot insert an administrator, exercises the routes, and removes only its generated resources.
 
 This is a quality-check workflow. There is no automatic production migration or deployment job in the repository. Proposed release order:
 
@@ -54,11 +54,11 @@ The commands above assume the proper target is already selected in the directory
 
 3. Test a staging deployment using the actual host, provider, private storage and event workflows. Run a synthetic rehearsal with the dashboard owners. Validate visibility, scoring, attendance export and recovery flows plus upload boundary tests.
 4. Agree expected audience concurrency/latency and use `LOAD_CONCURRENCY`, `LOAD_DURATION_SECONDS` with `doppler run -- pnpm load:leaderboard` on the explicitly approved published synthetic nonproduction board. The script measures request duration percentiles and failures. Restore event privacy afterwards.
-5. Obtain owner signoff for provisional rules, migrations, provisioning, production credentials, UAT, hosting and recovery. On the approved inactive production target run `doppler run --no-fallback -- pnpm release:check --production`. Deploy/promote approved code with Production runtime config; perform authorized checks on real host before launch.
+5. Obtain owner signoff for provisional rules, migrations, provisioning, production credentials, UAT, hosting and recovery. On the approved inactive production target set PRODUCTION_NEON_BRANCH to the exact selected branch name and run `doppler run --no-fallback -- pnpm release:check --production`. Deploy/promote approved code with Production runtime config; perform authorized checks on real host before launch.
 
 ### Release preflight
 
-[scripts/release-check.ts](../scripts/release-check.ts) checks required configuration names, Auth HTTPS, cookie secret length, direct migration URL, exact migration hashes, private leaderboard, no active rounds and counts recognized synthetic records. In production mode it requires HTTPS origin, a confirmed non-test branch name, distinct runtime and migration role names and no recognized synthetic fixtures. It also checks runtime privilege separation when roles differ or production mode applies, and lists the private bucket. It does not run a real sign-in, verify all object operations, or substitute for staging acceptance. This check is for pre-event state.
+[scripts/release-check.ts](../scripts/release-check.ts) checks required configuration names, Auth HTTPS, cookie secret length, direct migration URL, exact migration hashes, private leaderboard, no active rounds and counts recognized synthetic records. In production mode it requires HTTPS origin, an exact PRODUCTION_NEON_BRANCH confirmation matching NEON_BRANCH, distinct runtime and migration role names, and no recognized synthetic fixtures. It reports administrator counts for review and audits protected table privileges, account RLS, managed Auth access, and forbidden truncation. It also checks runtime privilege separation when roles differ or production mode applies, and lists the private bucket. It does not run a real sign-in, verify all object operations, or substitute for staging acceptance. This check is for pre-event state.
 
 ## Recovery and operations
 

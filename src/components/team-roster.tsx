@@ -1,12 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import type { Day, Member, TeamDetail } from "@/contracts/models";
 import { api, jsonRequest } from "@/lib/api-client";
 import { Feedback, FetchState, useApi, useMutation } from "./api-state";
 
-export function TeamRoster({ endpoint }: { endpoint: string }) {
-  const source = useApi<TeamDetail>(endpoint);
+export function TeamRoster({
+  endpoint,
+  initial,
+}: {
+  endpoint: string;
+  initial?: TeamDetail;
+}) {
+  const source = useApi<TeamDetail>(
+    endpoint,
+    undefined,
+    initial ? { data: initial } : undefined,
+  );
   return (
     <FetchState {...source} onRetry={source.refresh}>
       {source.data && (
@@ -31,13 +41,18 @@ export function TeamRosterEditor({
   endpoint: string;
   team: TeamDetail;
   loading: boolean;
-  refresh: () => void;
+  refresh: () => Promise<void>;
   admin?: boolean;
 }) {
-  const mutation = useMutation(refresh);
+  const constants = useMutation(refresh);
+  const variables = useMutation(refresh);
+  const details = useMutation(refresh);
   const [day, setDay] = useState<Day>(1);
+  const [reuse, setReuse] = useState("");
+  const dayDirty = useRef(false);
   const roster = team.rosters.find((row) => row.day === day);
-  const disabled = mutation.pending || loading;
+  const disabled =
+    constants.pending || variables.pending || details.pending || loading;
   const dayEditDisabled =
     disabled || (!admin && Boolean(roster?.attendanceLocked));
   const memberInput = (form: FormData, name: string) =>
@@ -47,6 +62,11 @@ export function TeamRosterEditor({
 
   return (
     <>
+      {!roster && (
+        <p role="alert">
+          The selected day roster is unavailable. Reload and retry.
+        </p>
+      )}
       {roster && (
         <>
           <section>
@@ -64,7 +84,9 @@ export function TeamRosterEditor({
               </>
             ) : (
               <form
-                key={team.version}
+                key={JSON.stringify(
+                  roster.constant.map(({ id, version }) => ({ id, version })),
+                )}
                 onSubmit={async (event) => {
                   event.preventDefault();
                   const form = new FormData(event.currentTarget);
@@ -72,7 +94,7 @@ export function TeamRosterEditor({
                     admin ||
                     window.confirm("Save and lock these four constant members?")
                   )
-                    await mutation.run(() =>
+                    await constants.run(() =>
                       api(
                         `${endpoint}/roster/constant`,
                         jsonRequest("PUT", {
@@ -101,6 +123,7 @@ export function TeamRosterEditor({
                 </fieldset>
               </form>
             )}
+            <Feedback {...constants} />
           </section>
           <section>
             <h2>Day roster</h2>
@@ -109,7 +132,20 @@ export function TeamRosterEditor({
                 <button
                   key={value}
                   type="button"
-                  onClick={() => setDay(value)}
+                  onClick={() => {
+                    if (value === day) return;
+                    if (
+                      dayDirty.current &&
+                      !window.confirm(
+                        "Discard unsaved variable member changes?",
+                      )
+                    )
+                      return;
+                    dayDirty.current = false;
+                    setDay(value);
+                    setReuse("");
+                    variables.reset();
+                  }}
                   aria-pressed={day === value}
                 >
                   Day {value}
@@ -141,20 +177,26 @@ export function TeamRosterEditor({
                 key={`${day}-${member.id}`}
                 member={member}
                 disabled={dayEditDisabled}
+                onDirty={() => {
+                  dayDirty.current = true;
+                }}
                 replace={async (name) => {
-                  await mutation.run(() =>
-                    api(
-                      `${endpoint}/roster/variable/${member.id}?day=${day}`,
-                      jsonRequest("PATCH", {
-                        replacement: { name },
-                        version: team.version,
-                      }),
-                    ),
-                  );
+                  if (
+                    await variables.run(() =>
+                      api(
+                        `${endpoint}/roster/variable/${member.id}?day=${day}`,
+                        jsonRequest("PATCH", {
+                          replacement: { name },
+                          version: team.version,
+                        }),
+                      ),
+                    )
+                  )
+                    dayDirty.current = false;
                 }}
                 remove={async () => {
                   if (window.confirm(`Remove ${member.name} from Day ${day}?`))
-                    await mutation.run(() =>
+                    await variables.run(() =>
                       api(
                         `${endpoint}/roster/variable/${member.id}?day=${day}&version=${team.version}`,
                         jsonRequest("DELETE"),
@@ -164,20 +206,30 @@ export function TeamRosterEditor({
               />
             ))}
             <form
-              key={`add-${day}-${team.version}`}
+              key={`add-${day}`}
+              onChange={() => {
+                dayDirty.current = true;
+              }}
               onSubmit={async (event) => {
                 event.preventDefault();
-                const form = new FormData(event.currentTarget);
-                await mutation.run(() =>
-                  api(
-                    `${endpoint}/roster/variable`,
-                    jsonRequest("POST", {
-                      day,
-                      member: memberInput(form, "name"),
-                      version: team.version,
-                    }),
-                  ),
-                );
+                const target = event.currentTarget;
+                const form = new FormData(target);
+                if (
+                  await variables.run(() =>
+                    api(
+                      `${endpoint}/roster/variable`,
+                      jsonRequest("POST", {
+                        day,
+                        member: memberInput(form, "name"),
+                        version: team.version,
+                      }),
+                    ),
+                  )
+                ) {
+                  target.reset();
+                  setReuse("");
+                  dayDirty.current = false;
+                }
               }}
             >
               <fieldset
@@ -185,11 +237,21 @@ export function TeamRosterEditor({
               >
                 <legend>Add variable member</legend>
                 <label>
-                  Name <input name="name" maxLength={120} />
+                  Name{" "}
+                  <input
+                    name="name"
+                    maxLength={120}
+                    disabled={!!reuse}
+                    required={!reuse}
+                  />
                 </label>
                 <label>
                   Or reuse a member from the other day{" "}
-                  <select name="existingMemberId">
+                  <select
+                    name="existingMemberId"
+                    value={reuse}
+                    onChange={(event) => setReuse(event.target.value)}
+                  >
                     <option value="">New member</option>
                     {team.rosters
                       .find((row) => row.day !== day)
@@ -209,6 +271,7 @@ export function TeamRosterEditor({
                 <button>Add member</button>
               </fieldset>
             </form>
+            <Feedback {...variables} />
           </section>
           {admin && (
             <section>
@@ -226,7 +289,7 @@ export function TeamRosterEditor({
                   onSubmit={async (event) => {
                     event.preventDefault();
                     const form = new FormData(event.currentTarget);
-                    await mutation.run(() =>
+                    await details.run(() =>
                       api(
                         `${endpoint}/members/${member.id}`,
                         jsonRequest("PATCH", {
@@ -249,10 +312,23 @@ export function TeamRosterEditor({
                   <button disabled={disabled}>Save name</button>
                 </form>
               ))}
+              <Feedback {...details} />
             </section>
           )}
-          <Feedback {...mutation} />
-          <button onClick={refresh} disabled={loading}>
+          <button
+            onClick={() => {
+              if (
+                dayDirty.current &&
+                !window.confirm(
+                  "Reload roster and discard unsaved variable changes?",
+                )
+              )
+                return;
+              dayDirty.current = false;
+              void refresh();
+            }}
+            disabled={loading}
+          >
             Reload roster
           </button>
         </>
@@ -266,11 +342,13 @@ function VariableRow({
   disabled,
   replace,
   remove,
+  onDirty,
 }: {
   member: Member;
   disabled: boolean;
   replace: (name: string) => Promise<void>;
   remove: () => Promise<void>;
+  onDirty: () => void;
 }) {
   return (
     <div>
@@ -279,12 +357,14 @@ function VariableRow({
         className="row"
         onSubmit={(event) => {
           event.preventDefault();
-          void replace(String(new FormData(event.currentTarget).get("name")));
+          void replace(
+            String(new FormData(event.currentTarget).get("name")).trim(),
+          );
         }}
       >
         <label>
           Replacement for {member.name}
-          <input name="name" required maxLength={120} />
+          <input name="name" required maxLength={120} onChange={onDirty} />
         </label>
         <button disabled={disabled}>Replace</button>
         <button type="button" disabled={disabled} onClick={remove}>

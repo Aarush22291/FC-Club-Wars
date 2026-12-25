@@ -3,6 +3,7 @@ import { ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
+import { assertRuntimePrivileges } from "./runtime-privileges";
 
 loadEnvConfig(process.cwd());
 
@@ -49,7 +50,16 @@ async function main() {
     check(origin.protocol === "https:", "Production requires HTTPS.");
     check(
       process.env.NEON_BRANCH &&
-        !/development|staging|test/i.test(process.env.NEON_BRANCH),
+        process.env.PRODUCTION_NEON_BRANCH === process.env.NEON_BRANCH &&
+        ![
+          "dev",
+          "development",
+          "staging",
+          "test",
+          "preview",
+          "qa",
+          "sandbox",
+        ].includes(process.env.NEON_BRANCH.toLowerCase()),
       "Production target branch has not been confirmed.",
     );
     check(
@@ -90,6 +100,14 @@ async function main() {
       "Leaderboard must be private before event release.",
     );
     check(state.activeRounds === 0, "An event round is still active.");
+    const {
+      rows: [adminAudit],
+    } = await pool.query<{ total: number; active: number }>(
+      "select count(*)::int as total, count(*) filter (where is_active)::int as active from app_users where role='ADMIN'",
+    );
+    console.log(
+      `Staff review: ${adminAudit.active} active administrators of ${adminAudit.total} total. Verify against the approved staff list.`,
+    );
     const synthetic = (
       await pool.query<{ count: number }>(`select (
       (select count(*) from app_users where id like 'fixture-%') +
@@ -115,28 +133,7 @@ async function main() {
       max: 1,
     });
     try {
-      const {
-        rows: [privileges],
-      } = await runtimePool.query<{
-        schemaCreate: boolean;
-        protectedDelete: boolean;
-        authWrite: boolean;
-        authIdentityRead: boolean;
-        roleUpdate: boolean;
-      }>(`select
-        has_schema_privilege(current_user, 'public', 'CREATE') as "schemaCreate",
-        (has_table_privilege(current_user, 'public.teams', 'DELETE') or has_table_privilege(current_user, 'public.attendance', 'DELETE') or has_table_privilege(current_user, 'public.evaluations', 'DELETE')) as "protectedDelete",
-        (has_any_column_privilege(current_user, 'neon_auth."user"', 'INSERT') or has_any_column_privilege(current_user, 'neon_auth."user"', 'UPDATE') or has_table_privilege(current_user, 'neon_auth."user"', 'DELETE')) as "authWrite",
-        has_column_privilege(current_user, 'public.app_users', 'role', 'UPDATE') as "roleUpdate",
-        (has_column_privilege(current_user, 'neon_auth."user"', 'id', 'SELECT') and has_column_privilege(current_user, 'neon_auth."user"', 'name', 'SELECT') and has_column_privilege(current_user, 'neon_auth."user"', 'email', 'SELECT')) as "authIdentityRead"`);
-      check(
-        privileges.authIdentityRead &&
-          !privileges.schemaCreate &&
-          !privileges.protectedDelete &&
-          !privileges.authWrite &&
-          !privileges.roleUpdate,
-        "Runtime database role is missing required identity access or has excessive privileges.",
-      );
+      await assertRuntimePrivileges(runtimePool);
       console.log("Database runtime role: restricted privileges passed.");
     } finally {
       await runtimePool.end();

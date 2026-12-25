@@ -10,6 +10,10 @@ export default async function Pending() {
           ? "Registration rejected"
           : "Awaiting verification"}
       </p>
+      {actor.approvalStatus === "REJECTED" && actor.approvalReason && (
+        <p>Reason: {actor.approvalReason}</p>
+      )}
+      <a href="/pending">Refresh registration status</a>
     </>
   );
 }

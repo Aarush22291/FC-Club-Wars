@@ -1,5 +1,6 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import type { ListPage } from "@/server/http/pagination";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Evaluation, EvaluationInput, Me } from "@/contracts/models";
 import { getDb } from "@/db";
 import {
@@ -15,7 +16,7 @@ import { requireRole } from "@/server/auth/policy";
 import { checkVersion, lockEvent, type Reader } from "./access";
 import { validateScores } from "./scoring";
 
-async function evaluationDtos(
+export async function evaluationDtos(
   db: Reader,
   rows: (typeof evaluations.$inferSelect)[],
 ): Promise<Evaluation[]> {
@@ -30,22 +31,25 @@ async function evaluationDtos(
       ),
     )
     .orderBy(criterionScores.criterionId);
+  const byEvaluation = Map.groupBy(scores, (score) => score.evaluationId);
   return rows.map((row) => ({
     id: row.id,
     teamId: row.teamId,
     roundId: row.roundId,
     version: row.version,
     updatedAt: row.updatedAt.toISOString(),
-    scores: scores
-      .filter((score) => score.evaluationId === row.id)
-      .map((score) => ({
-        criterionId: score.criterionId,
-        score: score.scoreHundredths / 100,
-      })),
+    scores: (byEvaluation.get(row.id) ?? []).map((score) => ({
+      criterionId: score.criterionId,
+      score: score.scoreHundredths / 100,
+    })),
   }));
 }
 
-export async function judgeEvaluations(actor: Me, roundId: string) {
+export async function judgeEvaluations(
+  actor: Me,
+  roundId: string,
+  page?: ListPage,
+) {
   requireRole(actor, "JUDGE");
   return getDb().transaction(
     async (tx) =>
@@ -59,7 +63,10 @@ export async function judgeEvaluations(actor: Me, roundId: string) {
               eq(evaluations.judgeId, actor.id),
               eq(evaluations.roundId, roundId),
             ),
-          ),
+          )
+          .orderBy(evaluations.id)
+          .limit(page?.take ?? 2147483647)
+          .offset(page?.offset ?? 0),
       ),
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -140,9 +147,6 @@ export async function submitEvaluation(
         .set({ updatedAt: new Date(), version: existing.version + 1 })
         .where(eq(evaluations.id, existing.id))
         .returning();
-      await tx
-        .delete(criterionScores)
-        .where(eq(criterionScores.evaluationId, evaluation.id));
     } else {
       if (input.version !== undefined)
         throw new ApiError(
@@ -155,13 +159,19 @@ export async function submitEvaluation(
         .values({ judgeId: actor.id, teamId, roundId })
         .returning();
     }
-    await tx.insert(criterionScores).values(
-      scores.map((score) => ({
-        ...score,
-        evaluationId: evaluation.id,
-        roundId,
-      })),
-    );
+    await tx
+      .insert(criterionScores)
+      .values(
+        scores.map((score) => ({
+          ...score,
+          evaluationId: evaluation.id,
+          roundId,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [criterionScores.evaluationId, criterionScores.criterionId],
+        set: { scoreHundredths: sql`excluded.score_hundredths` },
+      });
     return (await evaluationDtos(tx, [evaluation]))[0];
   });
 }

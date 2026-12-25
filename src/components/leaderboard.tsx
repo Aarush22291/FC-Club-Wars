@@ -19,8 +19,18 @@ function isTransient(error: Error) {
   );
 }
 
-export function Leaderboard({ admin = false }: { admin?: boolean }) {
-  const source = useApi<Board>("/api/leaderboard", isTransient);
+export function Leaderboard({
+  admin = false,
+  initial,
+}: {
+  admin?: boolean;
+  initial?: Board;
+}) {
+  const source = useApi<Board>(
+    "/api/leaderboard",
+    isTransient,
+    initial ? { data: initial } : undefined,
+  );
   const mutation = useMutation(source.refresh);
   const failures = useRef(0);
   const privateBoard =

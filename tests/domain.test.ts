@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import test from "node:test";
 import sharp from "sharp";
 import { ApiError } from "../src/server/http/errors";
@@ -141,4 +142,20 @@ test("image uploads decode and re-encode only supported actual content", async (
     sanitizeImage(Buffer.from("not an image"), "image/png", true),
     (error) => error instanceof ApiError && error.status === 422,
   );
+});
+
+test("photographic payment evidence remains within the hosting upload ceiling", async () => {
+  const width = 1800,
+    height = 1800;
+  const jpeg = await sharp(randomBytes(width * height * 3), {
+    raw: { width, height, channels: 3 },
+  })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+  assert.ok(jpeg.length <= maxImageBytes);
+  const normalized = await sanitizeImage(jpeg, "image/jpeg", false);
+  assert.ok(normalized.length <= maxImageBytes);
+  const metadata = await sharp(normalized).metadata();
+  assert.equal(metadata.format, "webp");
+  assert.equal(metadata.width, width);
 });

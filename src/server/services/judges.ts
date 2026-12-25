@@ -1,17 +1,20 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import type { ListPage } from "@/server/http/pagination";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Judge, JudgeAssignment, Me } from "@/contracts/models";
 import { getDb } from "@/db";
 import { appUsers, evaluations, judgeAssignments, teams } from "@/db/schema";
 import { ApiError } from "@/server/http/errors";
+import { providerIdentity } from "@/server/auth/provider-identity";
 import { requireRole } from "@/server/auth/policy";
 import { lockEvent, type Reader } from "./access";
 import { logoUrl } from "./teams";
 
-export async function listJudges(actor: Me): Promise<Judge[]> {
+export async function listJudges(actor: Me, page?: ListPage): Promise<Judge[]> {
   requireRole(actor, "ADMIN");
   const result = await getDb().execute<Judge>(
-    sql`select a.id, coalesce(u.name, 'Judge') as name, coalesce(u.email, '') as email, a.is_active as "isActive" from app_users a left join neon_auth."user" u on u.id::text = a.id where a.role = 'JUDGE' order by name, a.id`,
+    sql`select a.id, coalesce(u.name, 'Judge') as name, coalesce(u.email, '') as email, a.is_active as "isActive" from app_users a left join neon_auth."user" u on u.id::text = a.id where a.role = 'JUDGE' order by name, a.id limit ${page?.take ?? 2147483647} offset ${page?.offset ?? 0}`,
   );
   return result.rows;
 }
@@ -20,20 +23,14 @@ export async function provisionJudge(actor: Me, id: string): Promise<Judge> {
   requireRole(actor, "ADMIN");
   return getDb().transaction(async (tx) => {
     await lockEvent(tx, actor);
-    const result = await tx.execute<{
-      id: string;
-      name: string;
-      email: string;
-    }>(
-      sql`select id::text as id, name, email from neon_auth."user" where id::text = ${id}`,
+    const user = await providerIdentity(tx, id);
+    if (user.id !== id)
+      throw new ApiError(404, "NOT_FOUND", "Identity not found.");
+    const {
+      rows: [created],
+    } = await tx.execute(
+      sql`insert into app_users (id, role) values (${id}, 'JUDGE') on conflict do nothing returning id`,
     );
-    const user = result.rows[0];
-    if (!user) throw new ApiError(404, "NOT_FOUND", "Identity not found.");
-    const [created] = await tx
-      .insert(appUsers)
-      .values({ id, role: "JUDGE" })
-      .onConflictDoNothing()
-      .returning();
     if (!created)
       throw new ApiError(
         409,
@@ -72,9 +69,24 @@ export async function listAssignments(actor: Me): Promise<JudgeAssignment[]> {
   return readAssignments(getDb());
 }
 
+export function assignmentsEtag(assignments: JudgeAssignment[]) {
+  return (
+    '"' +
+    createHash("sha256")
+      .update(
+        JSON.stringify(
+          assignments.map(({ teamId, judgeId }) => [teamId, judgeId]),
+        ),
+      )
+      .digest("hex") +
+    '"'
+  );
+}
+
 export async function setAssignments(
   actor: Me,
   assignments: JudgeAssignment[],
+  expected: string | null,
 ) {
   requireRole(actor, "ADMIN");
   if (
@@ -89,6 +101,12 @@ export async function setAssignments(
   return getDb().transaction(async (tx) => {
     await lockEvent(tx, actor);
     const previous = await readAssignments(tx);
+    if (expected !== assignmentsEtag(previous))
+      throw new ApiError(
+        409,
+        "VERSION_CONFLICT",
+        "Assignments changed. Reload and retry.",
+      );
     const next = new Map(
       assignments.map((assignment) => [assignment.teamId, assignment.judgeId]),
     );
@@ -158,21 +176,23 @@ export async function setAssignments(
         .where(inArray(judgeAssignments.teamId, ids));
     }
     if (changed.length)
-      await tx
-        .insert(judgeAssignments)
-        .values(
-          changed.map((assignment) => ({
-            ...assignment,
-            assignedBy: actor.id,
-          })),
-        );
+      await tx.insert(judgeAssignments).values(
+        changed.map((assignment) => ({
+          ...assignment,
+          assignedBy: actor.id,
+        })),
+      );
     return readAssignments(tx);
   });
 }
 
-export async function judgeTeams(actor: Me) {
+export async function judgeTeams(
+  actor: Me,
+  page?: ListPage,
+  db: Reader = getDb(),
+) {
   requireRole(actor, "JUDGE");
-  const rows = await getDb()
+  const rows = await db
     .select({ id: teams.id, name: teams.name, logoKey: teams.logoKey })
     .from(judgeAssignments)
     .innerJoin(teams, eq(judgeAssignments.teamId, teams.id))
@@ -183,7 +203,9 @@ export async function judgeTeams(actor: Me) {
         isNull(teams.archivedAt),
       ),
     )
-    .orderBy(teams.name);
+    .orderBy(teams.name, teams.id)
+    .limit(page?.take ?? 2147483647)
+    .offset(page?.offset ?? 0);
   return rows.map((team) => ({
     id: team.id,
     name: team.name,

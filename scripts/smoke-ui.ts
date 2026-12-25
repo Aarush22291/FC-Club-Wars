@@ -66,7 +66,6 @@ export async function smokeUi(input: {
     });
     await rep.getByRole("link", { name: "Roster", exact: true }).click();
     await rep.getByRole("heading", { name: "Team roster" }).waitFor();
-    await rep.getByText("Loading…", { exact: true }).waitFor();
     await rep.getByText("5/8 members").waitFor();
     await rep.unroute("**/api/teams/me");
     await rep.getByRole("button", { name: "Day 2", exact: true }).click();
@@ -83,13 +82,11 @@ export async function smokeUi(input: {
     })
       .png()
       .toBuffer();
-    await logoForm
-      .locator('input[type="file"]')
-      .setInputFiles({
-        name: "retry-test.png",
-        mimeType: "image/png",
-        buffer: image,
-      });
+    await logoForm.locator('input[type="file"]').setInputFiles({
+      name: "retry-test.png",
+      mimeType: "image/png",
+      buffer: image,
+    });
     await rep.route("**/api/teams/me/logo", (route) => route.abort("failed"));
     await logoForm.getByRole("button", { name: "Upload" }).click();
     await rep
@@ -123,11 +120,9 @@ export async function smokeUi(input: {
       .getByRole("heading", { name: "Attendance", exact: true })
       .waitFor();
     await admin.getByLabel("Club", { exact: true }).selectOption(input.teamId);
-    const attendance = admin
-      .locator("section")
-      .filter({
-        has: admin.getByRole("heading", { name: input.clubName, exact: true }),
-      });
+    const attendance = admin.locator("section").filter({
+      has: admin.getByRole("heading", { name: input.clubName, exact: true }),
+    });
     await attendance
       .getByLabel("Synthetic Member 1", { exact: true })
       .selectOption("PRESENT");

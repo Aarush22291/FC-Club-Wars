@@ -7,6 +7,7 @@ export type AccountAccess = {
   isActive: boolean;
   teamId: string | null;
   approvalStatus: Approval | null;
+  approvalReason?: string | null;
 };
 
 export function actorFromAccount(
@@ -31,6 +32,8 @@ export function actorFromAccount(
     }
     me.teamId = account.teamId;
     me.approvalStatus = account.approvalStatus;
+    if (account.approvalStatus === "REJECTED" && account.approvalReason)
+      me.approvalReason = account.approvalReason;
   }
   return me;
 }

@@ -40,7 +40,7 @@ The current team detail response includes both days and lock flags. Each update 
 
 ## Logos and payment evidence (D05, D14)
 
-[src/server/storage/images.ts](../src/server/storage/images.ts) validates byte size, actual file signature, supported MIME, decoded pixel limit and single-frame metadata; it normalizes images to WebP, stripping incidental metadata. Logos resize to fit 1024×1024 without upscaling at quality 85; screenshots use lossless WebP.
+[src/server/storage/images.ts](../src/server/storage/images.ts) validates byte size, actual file signature, supported MIME, decoded pixel limit and single-frame metadata; it normalizes images to WebP, stripping incidental metadata. Logos resize to fit 1024×1024 without upscaling at quality 85; screenshots use lossless WebP when it fits, otherwise high-quality WebP and a bounded dimension fallback. Images and normalized output are capped at 4 MiB. Upload eligibility and rate limits are checked before decoding; writes still recheck in a transaction.
 
 [src/server/storage/objects.ts](../src/server/storage/objects.ts) uploads under random object keys and serves buffered authorized binary data through application endpoints. `uploadLogo` in [payments.ts](../src/server/services/payments.ts) stores the new object first, then updates the team reference under a transaction. It checks references before best-effort deletion of the previous or failed object. Failed cleanup logs a safe message and requires later reconciliation.
 
@@ -67,7 +67,7 @@ There is no payment gateway integration; admin verification concerns the uploade
 
 [rounds.ts](../src/server/services/rounds.ts) stores configurable rounds ordered by a unique positive integer. Each round has one or more named criteria, distinct within the round ignoring case, with positive maxima stored as integer hundredths. A round starts inactive.
 
-`setRoundActive` uses the singleton event lock. Activating a round deactivates the previous round (if any) and activates the requested round in one transaction; the database's partial unique index guarantees at most one active round. Deactivating leaves no active round. Repeating an already-current activation state returns the round without changing its version.
+`setRoundActive` uses the singleton event lock. Activation requires the target version and expected active-round ID/version. Activating a round deactivates the previous round (if any) and activates the requested round in one transaction; the database's partial unique index guarantees at most one active round. Deactivating leaves no active round. Repeating an already-current activation state returns the round without changing its version.
 
 `updateRound` checks version. Admins can change name or order, including for scored rounds. Changing criteria requires the round to be inactive with no evaluations. Removal likewise requires it to be inactive and unscored; criteria are deleted before the round in the same transaction. Removing or creating a configured round changes the denominator of the leaderboard normalization. Organizer round catalog and criterion maxima are still needed; round configuration is admin-entered.
 
@@ -84,7 +84,7 @@ There is no payment gateway integration; admin verification concerns the uploade
 
 ## Judge management and assignments (D07, D13, D16)
 
-[judges.ts](../src/server/services/judges.ts) lists judge app accounts joined to managed provider identity name/email, provisions existing identities, revokes role activity and stores full team-to-judge mappings. A judge may handle many teams; each team may have one judge across rounds.
+[judges.ts](../src/server/services/judges.ts) lists judge app accounts joined to managed provider identity name/email, provisions existing identities, revokes role activity and stores full team-to-judge mappings with an ETag comparison under the event lock. A judge may handle many teams; each team may have one judge across rounds.
 
 `setAssignments` checks duplicate team IDs, locks event state, compares the complete supplied mapping with previous rows, and validates all changed mappings reference active judges and approved nonarchived teams. It checks removed or changed assignments for any existing evaluation before deleting/inserting rows. An existing scored team mapping cannot be changed, preserving its original scoring authority. Empty mapping removes all unscored assignments if valid. Existing unchanged assignments can remain after their terms of eligibility change; `judgeTeams` and submission still filter current eligibility.
 

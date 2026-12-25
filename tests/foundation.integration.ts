@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:https";
@@ -13,6 +13,9 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { expiredRateLimitsQuery } from "../src/db/rate-limit-maintenance";
+import { assertRuntimePrivileges } from "../scripts/runtime-privileges";
 import { exerciseEventRoutes } from "./event.integration-cases";
 
 const fixtureIds = new Set([
@@ -33,15 +36,29 @@ test(
   "Next routes enforce access, registration, rosters, event operations and scoring against PostgreSQL",
   { timeout: 120_000 },
   async () => {
-    const databaseUrl = process.env.TEST_DATABASE_URL;
+    const configuredUrl = process.env.TEST_DATABASE_URL;
     assert.ok(
-      databaseUrl &&
+      configuredUrl &&
         ["localhost", "127.0.0.1", "[::1]"].includes(
-          new URL(databaseUrl).hostname,
+          new URL(configuredUrl).hostname,
         ),
       "Set an isolated, migrated and seeded local TEST_DATABASE_URL.",
     );
+    // Each run owns its own randomly named scratch database and runtime role.
+    const suffix = randomBytes(6).toString("hex");
+    const databaseName = `cw_test_${suffix}`;
+    const runtimeRole = `cw_runtime_${suffix}`;
+    const runtimePassword = randomBytes(18).toString("hex");
+    const ownerPool = new Pool({ connectionString: configuredUrl });
+    const isolatedUrl = new URL(configuredUrl);
+    isolatedUrl.pathname = "/" + databaseName;
+    const databaseUrl = isolatedUrl.toString();
+    const runtimeUrl = new URL(databaseUrl);
+    runtimeUrl.username = runtimeRole;
+    runtimeUrl.password = runtimePassword;
     const pool = new Pool({ connectionString: databaseUrl });
+    let databaseCreated = false;
+    let roleCreated = false;
     const directory = mkdtempSync(join(tmpdir(), "club-wars-auth-test-"));
     const certificate = join(directory, "cert.pem");
     const key = join(directory, "key.pem");
@@ -165,6 +182,72 @@ test(
     let app: ReturnType<typeof spawn> | undefined;
     let browserProxy: ReturnType<typeof createServer> | undefined;
     try {
+      await ownerPool.query(`create database "${databaseName}"`);
+      databaseCreated = true;
+      const env = {
+        ...process.env,
+        TEST_DATABASE_URL: databaseUrl,
+        DATABASE_URL_UNPOOLED: databaseUrl,
+      };
+      execFileSync("pnpm", ["db:migrate"], { env, stdio: "ignore" });
+      execFileSync("pnpm", ["db:seed"], { env, stdio: "ignore" });
+      // Local-only mock of the managed identity projection used for admin account provisioning.
+      await pool.query(
+        `CREATE SCHEMA neon_auth; CREATE TABLE neon_auth."user" (id text PRIMARY KEY, name text, email text);`,
+      );
+      for (const id of fixtureIds)
+        await pool.query(
+          'INSERT INTO neon_auth."user" (id, name, email) VALUES ($1, $2, $3)',
+          [id, "Synthetic Identity", "demo@example.invalid"],
+        );
+      await pool.query(
+        "INSERT INTO app_users (id, role) VALUES ('fixture-other-judge', 'JUDGE') ON CONFLICT DO NOTHING",
+      );
+      await ownerPool.query(
+        `create role "${runtimeRole}" login password '${runtimePassword}'`,
+      );
+      roleCreated = true;
+      execFileSync(
+        "psql",
+        [
+          databaseUrl,
+          "--set",
+          `runtime_role=${runtimeRole}`,
+          "--file",
+          "scripts/grant-runtime-role.sql",
+        ],
+        { stdio: "ignore" },
+      );
+      const restricted = new Pool({
+        connectionString: runtimeUrl.toString(),
+        max: 1,
+      });
+      try {
+        await assertRuntimePrivileges(restricted);
+        await restricted.query(
+          "insert into registration_limits (key,window_start,count) values ('expired-fixture',now()-interval '2 days',1),('active-fixture',now(),1)",
+        );
+        await drizzle({ client: restricted }).execute(
+          expiredRateLimitsQuery(10),
+        );
+        assert.deepEqual(
+          (
+            await restricted.query(
+              "select key from registration_limits where key in ('expired-fixture','active-fixture')",
+            )
+          ).rows,
+          [{ key: "active-fixture" }],
+        );
+
+        await assert.rejects(
+          restricted.query(
+            "insert into app_users(id,role) values ('forbidden-fixture','ADMIN')",
+          ),
+          { code: "42501" },
+        );
+      } finally {
+        await restricted.end();
+      }
       await new Promise<void>((resolve) =>
         provider.listen(0, "127.0.0.1", resolve),
       );
@@ -230,7 +313,7 @@ test(
           env: {
             ...process.env,
             NODE_EXTRA_CA_CERTS: certificate,
-            DATABASE_URL: databaseUrl,
+            DATABASE_URL: runtimeUrl.toString(),
             NEON_AUTH_BASE_URL: `https://127.0.0.1:${providerPort}/auth`,
             NEON_AUTH_COOKIE_SECRET:
               "synthetic-test-cookie-secret-not-for-production",
@@ -455,18 +538,6 @@ test(
           ["fixture-judge"],
         );
       }
-      // Local-only mock of the managed identity projection used for admin account provisioning.
-      await pool.query(
-        `CREATE SCHEMA neon_auth; CREATE TABLE neon_auth."user" (id text PRIMARY KEY, name text, email text);`,
-      );
-      for (const id of fixtureIds)
-        await pool.query(
-          'INSERT INTO neon_auth."user" (id, name, email) VALUES ($1, $2, $3)',
-          [id, "Synthetic Identity", "demo@example.invalid"],
-        );
-      await pool.query(
-        "INSERT INTO app_users (id, role) VALUES ('fixture-other-judge', 'JUDGE') ON CONFLICT DO NOTHING",
-      );
       await exerciseEventRoutes(baseUrl, appOrigin, objects, pool);
     } finally {
       app?.kill();
@@ -474,6 +545,10 @@ test(
       provider.close();
       objectServer.close();
       await pool.end();
+      if (databaseCreated)
+        await ownerPool.query(`drop database "${databaseName}" with (force)`);
+      if (roleCreated) await ownerPool.query(`drop role "${runtimeRole}"`);
+      await ownerPool.end();
       rmSync(directory, { recursive: true, force: true });
     }
   },

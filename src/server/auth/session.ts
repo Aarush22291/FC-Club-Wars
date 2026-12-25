@@ -42,6 +42,7 @@ export async function getActor(identity: Identity): Promise<Me> {
       isActive: appUsers.isActive,
       teamId: teams.id,
       approvalStatus: teams.approvalStatus,
+      approvalReason: teams.approvalReason,
       archivedAt: teams.archivedAt,
     })
     .from(appUsers)

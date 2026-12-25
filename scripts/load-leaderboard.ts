@@ -19,7 +19,9 @@ async function main() {
   if (
     !process.env.APP_ORIGIN ||
     !process.env.NEON_BRANCH ||
-    !/development|staging|test/i.test(process.env.NEON_BRANCH)
+    !["development", "staging", "test"].includes(
+      process.env.NEON_BRANCH.toLowerCase(),
+    )
   ) {
     throw new Error(
       "Use an approved non-production environment for the load rehearsal.",
