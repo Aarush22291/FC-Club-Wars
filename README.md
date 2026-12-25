@@ -1,6 +1,8 @@
 # FC Club Wars 2027
 
-Club Wars is a Next.js tournament operations application for club representatives, administrators, judges and the public leaderboard. The existing backend uses Neon Auth, Neon PostgreSQL, Drizzle, Zod and private Neon Object Storage, with functional dashboard integration screens.
+CLUB WARS is a two-day inter-club showdown organized by The Founders Club, DEI, where clubs work on real problem statements from DEI-incubated start-ups and compete across technical, business, creative, and collaborative segments.
+
+This repository contains the codebase of Next.js operations application for club representatives, administrators, judges and the public leaderboard. The existing backend uses Neon Auth, Neon PostgreSQL, Drizzle, Zod and private Neon Object Storage, with functional dashboard integration screens.
 
 Core workflows are implemented for development, including registrations and approval, day rosters, evidence review, event operations, scoring and leaderboard visibility. Event policy signoff, final UX and production release remain pending. See the [current project status](docs/PROJECT_STATUS.md).
 
