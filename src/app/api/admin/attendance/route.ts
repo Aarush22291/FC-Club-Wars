@@ -1,4 +1,8 @@
-import { attendanceInputSchema, dayQuerySchema, idSchema } from "@/contracts/validation";
+import {
+  attendanceInputSchema,
+  dayQuerySchema,
+  idSchema,
+} from "@/contracts/validation";
 import { jsonData } from "@/server/http/errors";
 import { protectedRoute } from "@/server/http/route";
 import { readJson, validate } from "@/server/http/validation";
@@ -6,6 +10,16 @@ import { listAttendance, markAttendance } from "@/server/services/attendance";
 
 export const GET = protectedRoute("ADMIN", async (request, _params, actor) => {
   const query = new URL(request.url).searchParams;
-  return jsonData(await listAttendance(actor, validate(dayQuerySchema, query.get("day")), validate(idSchema.optional(), query.get("teamId") ?? undefined)));
+  return jsonData(
+    await listAttendance(
+      actor,
+      validate(dayQuerySchema, query.get("day")),
+      validate(idSchema.optional(), query.get("teamId") ?? undefined),
+    ),
+  );
 });
-export const PUT = protectedRoute("ADMIN", async (request, _params, actor) => jsonData(await markAttendance(actor, await readJson(request, attendanceInputSchema))));
+export const PUT = protectedRoute("ADMIN", async (request, _params, actor) =>
+  jsonData(
+    await markAttendance(actor, await readJson(request, attendanceInputSchema)),
+  ),
+);

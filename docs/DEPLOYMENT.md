@@ -4,12 +4,12 @@ The development environment has been provisioned and exercised with Neon Auth, P
 
 ## Environment isolation
 
-| Environment | Database / Auth | Object storage | Config and usage |
-| --- | --- | --- | --- |
-| Local app with live development services (existing) | Dedicated Neon project FC-Club-Wars, development branch, Singapore | Private development bucket | Doppler fc-club-wars/dev, exact local origin, synthetic development accounts |
-| Local/CI integration (existing) | Disposable loopback PostgreSQL and HTTPS Auth stub | Local S3-compatible stub | Isolated process environment from test harness |
-| Staging (to provision) | Separate branch/project and Auth endpoint with synthetic event data | Separate private bucket and scoped credentials | Separate Doppler runtime and migration configurations, stable HTTPS staging domain |
-| Production (to approve/provision) | Approved isolated target, managed Auth, separate runtime and direct operations roles | Production-only private bucket | Separate production runtime and migration configurations and approved HTTPS domain |
+| Environment                                         | Database / Auth                                                                      | Object storage                                 | Config and usage                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Local app with live development services (existing) | Dedicated Neon project FC-Club-Wars, development branch, Singapore                   | Private development bucket                     | Doppler fc-club-wars/dev, exact local origin, synthetic development accounts       |
+| Local/CI integration (existing)                     | Disposable loopback PostgreSQL and HTTPS Auth stub                                   | Local S3-compatible stub                       | Isolated process environment from test harness                                     |
+| Staging (to provision)                              | Separate branch/project and Auth endpoint with synthetic event data                  | Separate private bucket and scoped credentials | Separate Doppler runtime and migration configurations, stable HTTPS staging domain |
+| Production (to approve/provision)                   | Approved isolated target, managed Auth, separate runtime and direct operations roles | Production-only private bucket                 | Separate production runtime and migration configurations and approved HTTPS domain |
 
 The default Neon main branch was reserved for the approved release in `club-wars-implementation-plan/phases/P05_P06_INTEGRATION_RELEASE_HANDOFF.md`. Confirm resource targets before running operational commands. Do not share production participant data, sessions, cookie secrets or object credentials with development.
 

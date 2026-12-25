@@ -6,5 +6,8 @@ import { readImageUpload } from "@/server/storage/images";
 
 export const POST = protectedRoute("REP", async (request, _params, actor) => {
   const teamId = requireApprovedRepresentative(actor);
-  return jsonData(await uploadPayment(actor, teamId, await readImageUpload(request, false)), 201);
+  return jsonData(
+    await uploadPayment(actor, teamId, await readImageUpload(request, false)),
+    201,
+  );
 });

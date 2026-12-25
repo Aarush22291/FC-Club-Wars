@@ -15,7 +15,10 @@ export class ApiError extends Error {
 
 export function jsonData<T>(data: T, status = 200): Response {
   const body: ApiSuccess<T> = { data };
-  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+  return Response.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 
 export function errorResponse(error: unknown): Response {
@@ -37,4 +40,3 @@ export function errorResponse(error: unknown): Response {
     headers: { "Cache-Control": "no-store" },
   });
 }
-

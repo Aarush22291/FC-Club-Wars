@@ -34,24 +34,24 @@ The preflight reads the target database and storage and expects an inactive even
 
 Use [.env.example](../.env.example) as a names-only setup checklist. Obtain real values for the selected branch from an authorized operator or the provider console and store them in Doppler. Avoid printing secret values. All provider credentials remain server-side; no secret belongs in a `NEXT_PUBLIC_*` variable.
 
-| Variable | Consumer and purpose |
-| --- | --- |
-| `DATABASE_URL` | Runtime pooled PostgreSQL URL, restricted application role. Validated lazily by `getDatabaseUrl`. |
-| `DATABASE_URL_UNPOOLED` | Direct migration/operations role URL for Drizzle, provisioning and release check. |
-| `NEON_BRANCH` | Target branch name; development-only smoke / load and production preflight guards. |
-| `NEON_BRANCH_ID` | Provider branch metadata; useful for verifying configuration, no application runtime use. |
-| `NEON_AUTH_BASE_URL` | Branch-specific HTTPS Auth API, validated by `getAuthEnv`. |
-| `NEON_AUTH_COOKIE_SECRET` | Random server cookie-signing secret, at least 32 characters; generate privately with `openssl rand -base64 32` and store in Doppler. |
-| `NEON_AUTH_JWKS_URL` | May be present from provider environment import; current sessions use the SDK, so no JWT/JWKS consumer in app code. |
-| `APP_ORIGIN` | Exact browser origin, e.g. `http://localhost:3000` for dev, HTTPS for production. No trailing slash/path. |
-| `STORAGE_BUCKET` | Private branch-scoped bucket name. |
-| `AWS_REGION` | Storage signing region. |
-| `AWS_ENDPOINT_URL_S3` | S3-compatible endpoint from storage provider. |
-| `AWS_ACCESS_KEY_ID` | Private object storage access identity. |
-| `AWS_SECRET_ACCESS_KEY` | Private object storage credential. |
-| `TEST_DATABASE_URL` | Loopback PostgreSQL test database connection; seed/integration only. |
-| `SMOKE_BROWSER` | Optional `1` to include Chrome in the live smoke. |
-| `LOAD_CONCURRENCY`, `LOAD_DURATION_SECONDS` | Explicit nonproduction audience simulation parameters. |
+| Variable                                    | Consumer and purpose                                                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                              | Runtime pooled PostgreSQL URL, restricted application role. Validated lazily by `getDatabaseUrl`.                                    |
+| `DATABASE_URL_UNPOOLED`                     | Direct migration/operations role URL for Drizzle, provisioning and release check.                                                    |
+| `NEON_BRANCH`                               | Target branch name; development-only smoke / load and production preflight guards.                                                   |
+| `NEON_BRANCH_ID`                            | Provider branch metadata; useful for verifying configuration, no application runtime use.                                            |
+| `NEON_AUTH_BASE_URL`                        | Branch-specific HTTPS Auth API, validated by `getAuthEnv`.                                                                           |
+| `NEON_AUTH_COOKIE_SECRET`                   | Random server cookie-signing secret, at least 32 characters; generate privately with `openssl rand -base64 32` and store in Doppler. |
+| `NEON_AUTH_JWKS_URL`                        | May be present from provider environment import; current sessions use the SDK, so no JWT/JWKS consumer in app code.                  |
+| `APP_ORIGIN`                                | Exact browser origin, e.g. `http://localhost:3000` for dev, HTTPS for production. No trailing slash/path.                            |
+| `STORAGE_BUCKET`                            | Private branch-scoped bucket name.                                                                                                   |
+| `AWS_REGION`                                | Storage signing region.                                                                                                              |
+| `AWS_ENDPOINT_URL_S3`                       | S3-compatible endpoint from storage provider.                                                                                        |
+| `AWS_ACCESS_KEY_ID`                         | Private object storage access identity.                                                                                              |
+| `AWS_SECRET_ACCESS_KEY`                     | Private object storage credential.                                                                                                   |
+| `TEST_DATABASE_URL`                         | Loopback PostgreSQL test database connection; seed/integration only.                                                                 |
+| `SMOKE_BROWSER`                             | Optional `1` to include Chrome in the live smoke.                                                                                    |
+| `LOAD_CONCURRENCY`, `LOAD_DURATION_SECONDS` | Explicit nonproduction audience simulation parameters.                                                                               |
 
 For a separate environment, create or select the appropriate Doppler config, obtain branch-specific URLs and credentials, generate a distinct cookie secret, set its origin and trusted domains, and verify the config selection before running an environment-dependent command. See [Doppler CLI docs](https://docs.doppler.com/docs/cli) and [deployment](DEPLOYMENT.md).
 
@@ -130,14 +130,14 @@ The smoke deliberately creates synthetic provider identities, teams, round, eval
 
 ## Troubleshooting
 
-| Symptom | Check |
-| --- | --- |
-| Missing runtime variables | Verify authenticated Doppler session and project/config selection. Run app through `pnpm dev:doppler`. |
-| Mutation responds 403 | Match browser scheme, hostname and port exactly to `APP_ORIGIN`. Provider trusted domains must also allow the deployment. |
-| Sign-in works but access is denied | Check branch-specific `app_users` provisioning and representative team status; provider sign-in alone grants no role. |
-| Missing relation or permission denied | Verify migration history and the runtime SQL grants on the selected branch. |
-| API returns 500 on upload | Verify branch bucket access, endpoint and credentials without logging values. |
-| Build/type errors | Reinstall with frozen lockfile if needed, check Node/pnpm versions, then run `pnpm typecheck`. |
-| Integration setup fails | Verify local PostgreSQL, fresh database, OpenSSL, built app and test socket access. |
+| Symptom                               | Check                                                                                                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Missing runtime variables             | Verify authenticated Doppler session and project/config selection. Run app through `pnpm dev:doppler`.                    |
+| Mutation responds 403                 | Match browser scheme, hostname and port exactly to `APP_ORIGIN`. Provider trusted domains must also allow the deployment. |
+| Sign-in works but access is denied    | Check branch-specific `app_users` provisioning and representative team status; provider sign-in alone grants no role.     |
+| Missing relation or permission denied | Verify migration history and the runtime SQL grants on the selected branch.                                               |
+| API returns 500 on upload             | Verify branch bucket access, endpoint and credentials without logging values.                                             |
+| Build/type errors                     | Reinstall with frozen lockfile if needed, check Node/pnpm versions, then run `pnpm typecheck`.                            |
+| Integration setup fails               | Verify local PostgreSQL, fresh database, OpenSSL, built app and test socket access.                                       |
 
 For releases and branch isolation see [deployment](DEPLOYMENT.md).

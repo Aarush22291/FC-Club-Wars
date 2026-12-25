@@ -13,7 +13,8 @@ export function route<P extends Record<string, string> = Record<string, never>>(
 ) {
   return async (request: Request, context: RouteContext<P>) => {
     try {
-      if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) assertMutationOrigin(request, getAppOrigin());
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method))
+        assertMutationOrigin(request, getAppOrigin());
       return await handler(request, await context.params);
     } catch (error) {
       return errorResponse(error);
@@ -21,7 +22,9 @@ export function route<P extends Record<string, string> = Record<string, never>>(
   };
 }
 
-export function protectedRoute<P extends Record<string, string> = Record<string, never>>(
+export function protectedRoute<
+  P extends Record<string, string> = Record<string, never>,
+>(
   role: Role,
   handler: (request: Request, params: P, actor: Me) => Promise<Response>,
 ) {

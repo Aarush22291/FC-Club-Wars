@@ -35,28 +35,28 @@ Columns below use SQL names. All fields are required unless marked nullable; all
 
 ### Identity and teams
 
-| Table | Fields and constraints |
-| --- | --- |
-| `app_users` | `id` text PK (provider ID), `role` app_role, `is_active` boolean default true, `created_at`, `updated_at` default now. |
-| `teams` | `id` UUID PK, `name` text unique by lower(name), `representative_id` text unique FK app_users (restrict), `approval_status` approval_status default PENDING, nullable `approval_reason`, `approval_reviewed_by` FK app_users, `approval_reviewed_at`, `logo_key`, `archived_at`; boolean `constants_locked`, `attendance_day_1_locked`, `attendance_day_2_locked` default false; `version` integer default 1, timestamps `created_at`, `updated_at` default now. |
-| `members` | `id` UUID PK, `team_id` FK teams restrict, `name` text, `version` default 1, `created_at`, `updated_at` default now; unique (team_id,id) for composite FKs. |
-| `roster` | `team_id`, `member_id` UUID, `day` integer; composite PK (team_id,member_id,day), composite FK (team_id,member_id) to members restrict, check day IN (0,1,2), index (team_id,day). Day zero is the shared constant roster. |
-| `payments` | `id` UUID PK, `team_id` FK teams restrict, `evidence_key` text unique, `status` payment_status default PENDING, nullable `reviewed_by` FK app_users, `reviewed_at`, `reason`; `version` default 1, `created_at` default now; indexes (team_id,created_at), status. |
-| `registration_limits` | `key` text PK, `window_start` timestamptz, `count` integer. Stores global and hashed normalized-email attempt buckets. |
+| Table                 | Fields and constraints                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app_users`           | `id` text PK (provider ID), `role` app_role, `is_active` boolean default true, `created_at`, `updated_at` default now.                                                                                                                                                                                                                                                                                                                                           |
+| `teams`               | `id` UUID PK, `name` text unique by lower(name), `representative_id` text unique FK app_users (restrict), `approval_status` approval_status default PENDING, nullable `approval_reason`, `approval_reviewed_by` FK app_users, `approval_reviewed_at`, `logo_key`, `archived_at`; boolean `constants_locked`, `attendance_day_1_locked`, `attendance_day_2_locked` default false; `version` integer default 1, timestamps `created_at`, `updated_at` default now. |
+| `members`             | `id` UUID PK, `team_id` FK teams restrict, `name` text, `version` default 1, `created_at`, `updated_at` default now; unique (team_id,id) for composite FKs.                                                                                                                                                                                                                                                                                                      |
+| `roster`              | `team_id`, `member_id` UUID, `day` integer; composite PK (team_id,member_id,day), composite FK (team_id,member_id) to members restrict, check day IN (0,1,2), index (team_id,day). Day zero is the shared constant roster.                                                                                                                                                                                                                                       |
+| `payments`            | `id` UUID PK, `team_id` FK teams restrict, `evidence_key` text unique, `status` payment_status default PENDING, nullable `reviewed_by` FK app_users, `reviewed_at`, `reason`; `version` default 1, `created_at` default now; indexes (team_id,created_at), status.                                                                                                                                                                                               |
+| `registration_limits` | `key` text PK, `window_start` timestamptz, `count` integer. Stores global and hashed normalized-email attempt buckets.                                                                                                                                                                                                                                                                                                                                           |
 
 Managed `neon_auth."user"` is queried by authorized provisioning/listing for `id`, `name`, `email`. There is no app migration or FK to Neon-managed tables. Role enum is ADMIN/JUDGE/REP; approval enum is PENDING/APPROVED/REJECTED; payment enum is PENDING/VERIFIED/REJECTED. NOT_SUBMITTED is a computed DTO value.
 
 ### Event and scoring
 
-| Table | Fields and constraints |
-| --- | --- |
-| `attendance` | `team_id`, `member_id` UUID, `day` integer (1 or 2), `member_name` text snapshot, nullable `status` attendance_status (PRESENT/ABSENT), `marked_by` FK app_users, `marked_at`; composite PK (team_id,member_id,day), composite same-team FK to members restrict, index (day,team_id). Null status projects to UNMARKED. |
-| `event_settings` | `id` integer PK/default 1 with check id=1, `leaderboard_public` boolean default false, `updated_at` default now. Singleton row provides a transaction lock. |
-| `rounds` | `id` UUID PK, `name` text, `order` integer unique, `is_active` boolean default false with partial unique index on true, `version` default 1, nullable `changed_by` FK app_users, `updated_at` default now. |
-| `criteria` | `id` UUID PK, `round_id` FK rounds restrict, `name` text, `max_score_hundredths` positive integer, `order` integer; unique (round_id,id), unique (round_id,order). |
-| `judge_assignments` | `team_id` UUID PK/FK teams restrict, `judge_id` text FK app_users restrict, nullable `assigned_by` FK app_users, `assigned_at` default now, index judge_id. Each team has at most one assigned judge. |
-| `evaluations` | `id` UUID PK, `judge_id` FK app_users restrict, `team_id` FK teams restrict, `round_id` FK rounds restrict, `version` default 1, `submitted_at`, `updated_at` default now; unique (judge_id,team_id,round_id), unique (round_id,id), index (round_id,team_id). |
-| `criterion_scores` | `evaluation_id`, `criterion_id`, `round_id` UUID, `score_hundredths` nonnegative integer; PK (evaluation_id,criterion_id); composite FKs (round_id,evaluation_id) and (round_id,criterion_id) restrict mismatched rounds. |
+| Table               | Fields and constraints                                                                                                                                                                                                                                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `attendance`        | `team_id`, `member_id` UUID, `day` integer (1 or 2), `member_name` text snapshot, nullable `status` attendance_status (PRESENT/ABSENT), `marked_by` FK app_users, `marked_at`; composite PK (team_id,member_id,day), composite same-team FK to members restrict, index (day,team_id). Null status projects to UNMARKED. |
+| `event_settings`    | `id` integer PK/default 1 with check id=1, `leaderboard_public` boolean default false, `updated_at` default now. Singleton row provides a transaction lock.                                                                                                                                                             |
+| `rounds`            | `id` UUID PK, `name` text, `order` integer unique, `is_active` boolean default false with partial unique index on true, `version` default 1, nullable `changed_by` FK app_users, `updated_at` default now.                                                                                                              |
+| `criteria`          | `id` UUID PK, `round_id` FK rounds restrict, `name` text, `max_score_hundredths` positive integer, `order` integer; unique (round_id,id), unique (round_id,order).                                                                                                                                                      |
+| `judge_assignments` | `team_id` UUID PK/FK teams restrict, `judge_id` text FK app_users restrict, nullable `assigned_by` FK app_users, `assigned_at` default now, index judge_id. Each team has at most one assigned judge.                                                                                                                   |
+| `evaluations`       | `id` UUID PK, `judge_id` FK app_users restrict, `team_id` FK teams restrict, `round_id` FK rounds restrict, `version` default 1, `submitted_at`, `updated_at` default now; unique (judge_id,team_id,round_id), unique (round_id,id), index (round_id,team_id).                                                          |
+| `criterion_scores`  | `evaluation_id`, `criterion_id`, `round_id` UUID, `score_hundredths` nonnegative integer; PK (evaluation_id,criterion_id); composite FKs (round_id,evaluation_id) and (round_id,criterion_id) restrict mismatched rounds.                                                                                               |
 
 ## Integrity and concurrency
 
@@ -74,11 +74,11 @@ For example, roster capacity must be checked inside the same team-locked transac
 
 ## Migrations
 
-| Existing migration | Scope |
-| --- | --- |
-| [0000_silly_bastion.sql](../drizzle/0000_silly_bastion.sql) | App roles and teams foundation |
+| Existing migration                                                    | Scope                                                          |
+| --------------------------------------------------------------------- | -------------------------------------------------------------- |
+| [0000_silly_bastion.sql](../drizzle/0000_silly_bastion.sql)           | App roles and teams foundation                                 |
 | [0001_registration_teams.sql](../drizzle/0001_registration_teams.sql) | Registration, members, roster, payments and related team state |
-| [0002_event_operations.sql](../drizzle/0002_event_operations.sql) | Attendance, event settings, rounds, assignments and scores |
+| [0002_event_operations.sql](../drizzle/0002_event_operations.sql)     | Attendance, event settings, rounds, assignments and scores     |
 
 Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/) and applied records in `drizzle.__drizzle_migrations`. The final migration inserts the initial private event settings row. Migration files already applied to an environment are immutable history. The [release check](../scripts/release-check.ts) verifies exact SQL hashes and journal ordering.
 

@@ -26,4 +26,3 @@ export type ApiErrorBody = {
 };
 
 export type ApiSuccess<T> = { data: T };
-

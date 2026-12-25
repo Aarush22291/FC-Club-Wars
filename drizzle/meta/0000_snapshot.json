@@ -110,12 +110,8 @@
           "name": "teams_representative_id_app_users_id_fk",
           "tableFrom": "teams",
           "tableTo": "app_users",
-          "columnsFrom": [
-            "representative_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["representative_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -125,9 +121,7 @@
         "teams_representative_id_unique": {
           "name": "teams_representative_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "representative_id"
-          ]
+          "columns": ["representative_id"]
         }
       },
       "policies": {},
@@ -139,20 +133,12 @@
     "public.approval_status": {
       "name": "approval_status",
       "schema": "public",
-      "values": [
-        "PENDING",
-        "APPROVED",
-        "REJECTED"
-      ]
+      "values": ["PENDING", "APPROVED", "REJECTED"]
     },
     "public.app_role": {
       "name": "app_role",
       "schema": "public",
-      "values": [
-        "ADMIN",
-        "JUDGE",
-        "REP"
-      ]
+      "values": ["ADMIN", "JUDGE", "REP"]
     }
   },
   "schemas": {},

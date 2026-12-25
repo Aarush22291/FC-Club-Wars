@@ -23,9 +23,12 @@ export function SignOut() {
     }
   }
 
-  return <div>
-    <button type="button" disabled={pending} onClick={signOut}>{pending ? "Signing out…" : "Sign out"}</button>
-    {error && <p role="alert">{error}</p>}
-  </div>;
+  return (
+    <div>
+      <button type="button" disabled={pending} onClick={signOut}>
+        {pending ? "Signing out…" : "Sign out"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
 }
-

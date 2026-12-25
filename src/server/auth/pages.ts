@@ -17,10 +17,11 @@ export const pageActor = cache(async () => {
   }
 });
 
-export async function requireDashboardPage(path: ReturnType<typeof dashboardPath>) {
+export async function requireDashboardPage(
+  path: ReturnType<typeof dashboardPath>,
+) {
   const actor = await pageActor();
   const destination = dashboardPath(actor);
   if (destination !== path) redirect(destination);
   return actor;
 }
-

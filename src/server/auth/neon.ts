@@ -15,4 +15,3 @@ export function getAuth() {
   }
   return auth;
 }
-

@@ -4,17 +4,17 @@ Club Wars is a single full-stack Next.js application for a two-day inter-club co
 
 ## Technology stack
 
-| Layer | Implementation |
-| --- | --- |
-| Web application | Next.js 16.5.3 App Router, React 19.3.1, TypeScript 5.9.3 with strict checking |
-| Runtime and package manager | Node.js >=22, pnpm 12.4.2 |
-| Identity | Neon Auth, `@neon/auth` 0.9.0, server-side session lookup and same-origin SDK proxy |
-| Persistence | Neon PostgreSQL, Drizzle ORM 0.45.4, Drizzle Kit 0.31.11, node-postgres 8.23.1 |
-| Contracts | Zod 4.6.7 input schemas, TypeScript DTOs |
-| Images | Sharp 0.35.6, AWS SDK S3 client, private S3-compatible storage (Neon Object Storage in development) |
-| Configuration | Doppler CLI injecting process environment variables |
-| Tests | Node test runner through tsx, local PostgreSQL integration suite, Playwright browser smoke |
-| Hosting | Next.js Node runtime locally; hosting decision pending, Vercel deployment path described in [deployment](DEPLOYMENT.md) |
+| Layer                       | Implementation                                                                                                          |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Web application             | Next.js 16.5.3 App Router, React 19.3.1, TypeScript 5.9.3 with strict checking                                          |
+| Runtime and package manager | Node.js >=22, pnpm 12.4.2                                                                                               |
+| Identity                    | Neon Auth, `@neon/auth` 0.9.0, server-side session lookup and same-origin SDK proxy                                     |
+| Persistence                 | Neon PostgreSQL, Drizzle ORM 0.45.4, Drizzle Kit 0.31.11, node-postgres 8.23.1                                          |
+| Contracts                   | Zod 4.6.7 input schemas, TypeScript DTOs                                                                                |
+| Images                      | Sharp 0.35.6, AWS SDK S3 client, private S3-compatible storage (Neon Object Storage in development)                     |
+| Configuration               | Doppler CLI injecting process environment variables                                                                     |
+| Tests                       | Node test runner through tsx, local PostgreSQL integration suite, Playwright browser smoke                              |
+| Hosting                     | Next.js Node runtime locally; hosting decision pending, Vercel deployment path described in [deployment](DEPLOYMENT.md) |
 
 Exact versions and commands live in [package.json](../package.json) and [pnpm-lock.yaml](../pnpm-lock.yaml).
 
@@ -43,24 +43,24 @@ The server is the authority for approval, membership, assignment, score and visi
 
 ## Repository map
 
-| Location | Responsibility |
-| --- | --- |
-| [src/app/](../src/app/) | App Router pages, layout guards, global styling, and public navigation |
-| [src/app/api/](../src/app/api/) | HTTP route handlers for all modules, including the Neon Auth catch-all |
-| [src/contracts/](../src/contracts/) | Browser-safe DTOs in `models.ts`, response/error contracts in `http.ts`, strict Zod schemas in `validation.ts` |
-| [src/components/](../src/components/) | Interactive reusable dashboard and fetch/mutation components |
-| [src/lib/](../src/lib/) | Typed API fetch wrapper and browser auth client |
-| [src/server/auth/](../src/server/auth/) | Provider adapter, fresh session lookup, access policy, optional actor and page guards |
-| [src/server/http/](../src/server/http/) | Handler wrappers, origin validation, bounded JSON parsing, response/error mapping |
-| [src/server/services/](../src/server/services/) | Transactional domain logic and pure scoring/CSV helpers |
-| [src/server/storage/](../src/server/storage/) | Image validation/normalization and private bucket operations |
-| [src/db/](../src/db/) | Drizzle schema and lazy pooled connection |
-| [drizzle/](../drizzle/) | Versioned SQL migrations, journal and schema snapshots |
-| [scripts/](../scripts/) | Local seed, staff provisioning, runtime grants, live smoke, release preflight and load test |
-| [tests/](../tests/) | Unit and production-build HTTP integration tests |
-| [.github/workflows/backend-ci.yml](../.github/workflows/backend-ci.yml) | Proposed repository CI checks using an isolated Postgres service |
-| `club-wars-implementation-plan/` | Internal requirements, ownership, provisional decisions and phase evidence (local-only, excluded from Git) |
-| [docs/](.) | Current implementation handbook |
+| Location                                                                | Responsibility                                                                                                 |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| [src/app/](../src/app/)                                                 | App Router pages, layout guards, global styling, and public navigation                                         |
+| [src/app/api/](../src/app/api/)                                         | HTTP route handlers for all modules, including the Neon Auth catch-all                                         |
+| [src/contracts/](../src/contracts/)                                     | Browser-safe DTOs in `models.ts`, response/error contracts in `http.ts`, strict Zod schemas in `validation.ts` |
+| [src/components/](../src/components/)                                   | Interactive reusable dashboard and fetch/mutation components                                                   |
+| [src/lib/](../src/lib/)                                                 | Typed API fetch wrapper and browser auth client                                                                |
+| [src/server/auth/](../src/server/auth/)                                 | Provider adapter, fresh session lookup, access policy, optional actor and page guards                          |
+| [src/server/http/](../src/server/http/)                                 | Handler wrappers, origin validation, bounded JSON parsing, response/error mapping                              |
+| [src/server/services/](../src/server/services/)                         | Transactional domain logic and pure scoring/CSV helpers                                                        |
+| [src/server/storage/](../src/server/storage/)                           | Image validation/normalization and private bucket operations                                                   |
+| [src/db/](../src/db/)                                                   | Drizzle schema and lazy pooled connection                                                                      |
+| [drizzle/](../drizzle/)                                                 | Versioned SQL migrations, journal and schema snapshots                                                         |
+| [scripts/](../scripts/)                                                 | Local seed, staff provisioning, runtime grants, live smoke, release preflight and load test                    |
+| [tests/](../tests/)                                                     | Unit and production-build HTTP integration tests                                                               |
+| [.github/workflows/backend-ci.yml](../.github/workflows/backend-ci.yml) | Proposed repository CI checks using an isolated Postgres service                                               |
+| `club-wars-implementation-plan/`                                        | Internal requirements, ownership, provisional decisions and phase evidence (local-only, excluded from Git)     |
+| [docs/](.)                                                              | Current implementation handbook                                                                                |
 
 ## Request lifecycle
 

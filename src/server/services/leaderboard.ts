@@ -10,7 +10,10 @@ import { rankTeams } from "./scoring";
 import { logoUrl } from "./teams";
 
 export async function leaderboardVisibility() {
-  const [settings] = await getDb().select({ public: eventSettings.leaderboardPublic }).from(eventSettings).where(eq(eventSettings.id, 1));
+  const [settings] = await getDb()
+    .select({ public: eventSettings.leaderboardPublic })
+    .from(eventSettings)
+    .where(eq(eventSettings.id, 1));
   return { public: settings?.public ?? false };
 }
 
@@ -18,7 +21,11 @@ export async function setLeaderboardVisibility(actor: Me, visible: boolean) {
   requireRole(actor, "ADMIN");
   return getDb().transaction(async (tx) => {
     await lockEvent(tx, actor);
-    const [saved] = await tx.update(eventSettings).set({ leaderboardPublic: visible, updatedAt: new Date() }).where(eq(eventSettings.id, 1)).returning();
+    const [saved] = await tx
+      .update(eventSettings)
+      .set({ leaderboardPublic: visible, updatedAt: new Date() })
+      .where(eq(eventSettings.id, 1))
+      .returning();
     return { public: saved.leaderboardPublic };
   });
 }
@@ -62,7 +69,26 @@ export async function getLeaderboard(actor?: Me) {
     from access a
   `);
   const snapshot = result.rows[0];
-  if (!snapshot.allowed) throw new ApiError(403, "LEADERBOARD_PRIVATE", "Leaderboard not available.");
-  const entries = rankTeams(snapshot.teams.map((team) => ({ id: team.id, name: team.name, logoUrl: logoUrl(team) })), snapshot.maximums, snapshot.totals);
-  return { public: snapshot.public, entries, updatedAt: snapshot.updatedAt ? new Date(snapshot.updatedAt).toISOString() : null };
+  if (!snapshot.allowed)
+    throw new ApiError(
+      403,
+      "LEADERBOARD_PRIVATE",
+      "Leaderboard not available.",
+    );
+  const entries = rankTeams(
+    snapshot.teams.map((team) => ({
+      id: team.id,
+      name: team.name,
+      logoUrl: logoUrl(team),
+    })),
+    snapshot.maximums,
+    snapshot.totals,
+  );
+  return {
+    public: snapshot.public,
+    entries,
+    updatedAt: snapshot.updatedAt
+      ? new Date(snapshot.updatedAt).toISOString()
+      : null,
+  };
 }

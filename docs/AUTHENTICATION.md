@@ -4,15 +4,15 @@ The implementation uses Neon Auth for identity and sessions and PostgreSQL for C
 
 ## Authentication path
 
-| Source | Function |
-| --- | --- |
-| [src/lib/auth-client.ts](../src/lib/auth-client.ts) | Browser `createAuthClient()` from `@neon/auth/next`, same-origin provider API |
-| [src/server/auth/neon.ts](../src/server/auth/neon.ts) | Lazy server-only `getAuth()`, configured with HTTPS base URL, server cookie secret, silent logging |
+| Source                                                                        | Function                                                                                               |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| [src/lib/auth-client.ts](../src/lib/auth-client.ts)                           | Browser `createAuthClient()` from `@neon/auth/next`, same-origin provider API                          |
+| [src/server/auth/neon.ts](../src/server/auth/neon.ts)                         | Lazy server-only `getAuth()`, configured with HTTPS base URL, server cookie secret, silent logging     |
 | [src/app/api/auth/[...path]/route.ts](../src/app/api/auth/[...path]/route.ts) | Node dynamic catch-all forwards GET/POST/PUT/PATCH/DELETE and applies exact Origin checks and no-store |
-| [src/server/auth/session.ts](../src/server/auth/session.ts) | Retrieves identity and resolves live application account/team |
-| [src/server/auth/policy.ts](../src/server/auth/policy.ts) | Role, approval, resource ownership and dashboard destination policy |
-| [src/server/auth/pages.ts](../src/server/auth/pages.ts) | Server-rendered navigation guards |
-| [src/server/auth/optional.ts](../src/server/auth/optional.ts) | Optional actor for conditional public content |
+| [src/server/auth/session.ts](../src/server/auth/session.ts)                   | Retrieves identity and resolves live application account/team                                          |
+| [src/server/auth/policy.ts](../src/server/auth/policy.ts)                     | Role, approval, resource ownership and dashboard destination policy                                    |
+| [src/server/auth/pages.ts](../src/server/auth/pages.ts)                       | Server-rendered navigation guards                                                                      |
+| [src/server/auth/optional.ts](../src/server/auth/optional.ts)                 | Optional actor for conditional public content                                                          |
 
 The UI at [login/page.tsx](../src/app/login/page.tsx) calls `authClient.signIn.email({email,password})`, checks provider error and replaces the route with `/dashboard`. SDK-managed cookies identify the session. [SignOut](../src/components/sign-out.tsx) invokes `authClient.signOut()` and navigates back to login on success.
 
@@ -22,17 +22,17 @@ This is cookie-based server authentication. The app does not implement a browser
 
 ## Role access
 
-| Capability | Guest / no app role | Pending or rejected REP | Approved REP | ADMIN | JUDGE |
-| --- | --- | --- | --- | --- | --- |
-| Register an account/team | Yes | Same existing registration only | Same existing registration only | Existing role prevents rep registration | Existing role prevents rep registration |
-| /api/me and own access status | No | Yes | Yes | Yes | Yes |
-| Own team, roster, logo, payment upload | No | No | Yes | Admin team routes (own logic) | No |
-| Review/edit/archive teams, review payments/evidence | No | No | No | Yes | No |
-| Configure rounds, attendance, judges and visibility | No | No | No | Yes | No |
-| Read active round | No | No | No | Yes | Yes |
-| Submit evaluation | No | No | No | No | Assigned eligible team in active round |
-| Private leaderboard preview | No | No | No | Yes | No |
-| Published leaderboard | Yes | Yes | Yes | Yes | Yes |
+| Capability                                          | Guest / no app role | Pending or rejected REP         | Approved REP                    | ADMIN                                   | JUDGE                                   |
+| --------------------------------------------------- | ------------------- | ------------------------------- | ------------------------------- | --------------------------------------- | --------------------------------------- |
+| Register an account/team                            | Yes                 | Same existing registration only | Same existing registration only | Existing role prevents rep registration | Existing role prevents rep registration |
+| /api/me and own access status                       | No                  | Yes                             | Yes                             | Yes                                     | Yes                                     |
+| Own team, roster, logo, payment upload              | No                  | No                              | Yes                             | Admin team routes (own logic)           | No                                      |
+| Review/edit/archive teams, review payments/evidence | No                  | No                              | No                              | Yes                                     | No                                      |
+| Configure rounds, attendance, judges and visibility | No                  | No                              | No                              | Yes                                     | No                                      |
+| Read active round                                   | No                  | No                              | No                              | Yes                                     | Yes                                     |
+| Submit evaluation                                   | No                  | No                              | No                              | No                                      | Assigned eligible team in active round  |
+| Private leaderboard preview                         | No                  | No                              | No                              | Yes                                     | No                                      |
+| Published leaderboard                               | Yes                 | Yes                             | Yes                             | Yes                                     | Yes                                     |
 
 The role checks are exact equality. Admin access comes through explicitly administrative operations. Public/conditional logo access follows the board/ownership/assignment policy in the [API reference](API_REFERENCE.md).
 
@@ -55,18 +55,18 @@ The admin judges endpoint allows provisioning existing identities as JUDGE and d
 
 ## Utilities and safe usage
 
-| Utility | Usage |
-| --- | --- |
-| `getIdentity` / `requireIdentity` | Optional identity or require signed-in provider account, permitting registration before app role exists. |
-| `requireActor` | Require valid current app account, yields `Me`. |
-| `requireRole(actor, role)` | Enforce a specific role or throw FORBIDDEN. |
-| `requireApprovedRepresentative(actor)` | Require approved REP and obtain trusted teamId. |
-| `requireTeamOwner(actor, teamId)` | Compare requested resource to approved team; mismatch 404. |
-| `optionalActor(request)` | Return undefined for absent cookie or 401/403, propagate unexpected outage. Public data paths can skip unnecessary provider requests. |
-| `dashboardPath(actor)` | Map ADMIN/JUDGE/approved REP/other REP to /admin, /judge, /team, /pending. |
+| Utility                                      | Usage                                                                                                                                            |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `getIdentity` / `requireIdentity`            | Optional identity or require signed-in provider account, permitting registration before app role exists.                                         |
+| `requireActor`                               | Require valid current app account, yields `Me`.                                                                                                  |
+| `requireRole(actor, role)`                   | Enforce a specific role or throw FORBIDDEN.                                                                                                      |
+| `requireApprovedRepresentative(actor)`       | Require approved REP and obtain trusted teamId.                                                                                                  |
+| `requireTeamOwner(actor, teamId)`            | Compare requested resource to approved team; mismatch 404.                                                                                       |
+| `optionalActor(request)`                     | Return undefined for absent cookie or 401/403, propagate unexpected outage. Public data paths can skip unnecessary provider requests.            |
+| `dashboardPath(actor)`                       | Map ADMIN/JUDGE/approved REP/other REP to /admin, /judge, /team, /pending.                                                                       |
 | `pageActor()` / `requireDashboardPage(path)` | React request cache for server-rendering, redirect unauthenticated to /login, forbidden to /access-denied, wrong dashboard to actor destination. |
-| `protectedRoute(role,handler)` | Shared API wrapper for one required role and mutation origin. |
-| `lockActor`, `lockTeam`, `lockEvent` | Recheck access and serialize domain changes inside the transaction. |
+| `protectedRoute(role,handler)`               | Shared API wrapper for one required role and mutation origin.                                                                                    |
+| `lockActor`, `lockTeam`, `lockEvent`         | Recheck access and serialize domain changes inside the transaction.                                                                              |
 
 Example from existing representative handler pattern:
 

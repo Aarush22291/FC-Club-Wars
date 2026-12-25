@@ -2,15 +2,32 @@ import type { Approval, Me, Role } from "@/contracts/models";
 import { ApiError } from "@/server/http/errors";
 
 export type Identity = { id: string; name: string; email: string };
-export type AccountAccess = { role: Role; isActive: boolean; teamId: string | null; approvalStatus: Approval | null };
+export type AccountAccess = {
+  role: Role;
+  isActive: boolean;
+  teamId: string | null;
+  approvalStatus: Approval | null;
+};
 
-export function actorFromAccount(identity: Identity, account: AccountAccess | undefined): Me {
-  if (!account?.isActive) throw new ApiError(403, "FORBIDDEN", "Your Club Wars access is not available.");
+export function actorFromAccount(
+  identity: Identity,
+  account: AccountAccess | undefined,
+): Me {
+  if (!account?.isActive)
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "Your Club Wars access is not available.",
+    );
 
   const me: Me = { id: identity.id, name: identity.name, role: account.role };
   if (account.role === "REP") {
     if (!account.teamId || !account.approvalStatus) {
-      throw new ApiError(403, "FORBIDDEN", "Your Club Wars access is not available.");
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        "Your Club Wars access is not available.",
+      );
     }
     me.teamId = account.teamId;
     me.approvalStatus = account.approvalStatus;
@@ -19,13 +36,22 @@ export function actorFromAccount(identity: Identity, account: AccountAccess | un
 }
 
 export function requireRole(actor: Me, role: Role): void {
-  if (actor.role !== role) throw new ApiError(403, "FORBIDDEN", "You do not have access to this operation.");
+  if (actor.role !== role)
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "You do not have access to this operation.",
+    );
 }
 
 export function requireApprovedRepresentative(actor: Me): string {
   requireRole(actor, "REP");
   if (actor.approvalStatus !== "APPROVED" || !actor.teamId) {
-    throw new ApiError(403, "APPROVAL_REQUIRED", "Your registration must be approved.");
+    throw new ApiError(
+      403,
+      "APPROVAL_REQUIRED",
+      "Your registration must be approved.",
+    );
   }
   return actor.teamId;
 }
@@ -36,9 +62,12 @@ export function requireTeamOwner(actor: Me, teamId: string): void {
   }
 }
 
-export function dashboardPath(actor: Me): "/admin" | "/judge" | "/team" | "/pending" {
+export function dashboardPath(
+  actor: Me,
+): "/admin" | "/judge" | "/team" | "/pending" {
   if (actor.role === "ADMIN") return "/admin";
   if (actor.role === "JUDGE") return "/judge";
-  return actor.approvalStatus === "APPROVED" && actor.teamId ? "/team" : "/pending";
+  return actor.approvalStatus === "APPROVED" && actor.teamId
+    ? "/team"
+    : "/pending";
 }
-

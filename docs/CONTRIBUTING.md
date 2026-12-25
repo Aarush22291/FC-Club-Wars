@@ -4,15 +4,15 @@ Start with the root [README](../README.md), [AGENTS.md](../AGENTS.md), and `club
 
 ## Ownership and coordination
 
-| Area | Coordinate with |
-| --- | --- |
-| Backend route boundaries | Al Shahriah / Mohak |
-| API and UX contract | Rudransh |
-| Schema and migration review | Aarush |
-| Registration and payment verification | Kushagr / PM |
-| Attendance | Akshay / PM |
-| Judging and leaderboard scoring | Judges, Abhilash / PM |
-| Dashboard integration | Mukund / Darshan and dashboard owners |
+| Area                                  | Coordinate with                       |
+| ------------------------------------- | ------------------------------------- |
+| Backend route boundaries              | Al Shahriah / Mohak                   |
+| API and UX contract                   | Rudransh                              |
+| Schema and migration review           | Aarush                                |
+| Registration and payment verification | Kushagr / PM                          |
+| Attendance                            | Akshay / PM                           |
+| Judging and leaderboard scoring       | Judges, Abhilash / PM                 |
+| Dashboard integration                 | Mukund / Darshan and dashboard owners |
 
 Use `club-wars-implementation-plan/01_PROJECT_CONTEXT.md` and `club-wars-implementation-plan/06_DECISIONS.md` for owner gates. Development can continue with documented provisional best-practice choices under Rudransh's authorization; production deployment and rule changes still require appropriate approvals.
 
@@ -46,8 +46,15 @@ export const PATCH = protectedRoute<{ teamId: string }>(
   "ADMIN",
   async (request, params, actor) => {
     const input = await readJson(request, approvalSchema);
-    return jsonData(await reviewApproval(actor, validate(idSchema, params.teamId),
-      input.status, input.reason, input.version));
+    return jsonData(
+      await reviewApproval(
+        actor,
+        validate(idSchema, params.teamId),
+        input.status,
+        input.reason,
+        input.version,
+      ),
+    );
   },
 );
 ```
@@ -61,14 +68,14 @@ export const PATCH = protectedRoute<{ teamId: string }>(
 
 Run the commands in [getting started](GETTING_STARTED.md#quality-commands) before handoff. The isolated integration sequence needs a clean local test database, migrations, seed and a built app. The CI [workflow](../.github/workflows/backend-ci.yml) implements the same gates.
 
-| Test location | Coverage and extension |
-| --- | --- |
-| [foundation.test.ts](../tests/foundation.test.ts) | Actor role, approval, route policy, origin, invalid payload and error envelope; extend for auth/HTTP helpers. |
-| [domain.test.ts](../tests/domain.test.ts) | Score validation/rank normalization, CSV escaping and image sanitation; use pure deterministic fixtures. |
-| [foundation.integration.ts](../tests/foundation.integration.ts) | Built-app HTTP tests with real PostgreSQL and provider/storage stubs; validates registration, role access, rosters and payment. |
-| [event.integration-cases.ts](../tests/event.integration-cases.ts) | Attendance, rounds, judges, evaluation editing and visibility including concurrency and stale writes; called by foundation integration. |
-| [smoke-neon.ts](../scripts/smoke-neon.ts), [smoke-ui.ts](../scripts/smoke-ui.ts) | Real dev provider/storage and optional Chrome flow, synthetic data only. |
-| [load-leaderboard.ts](../scripts/load-leaderboard.ts) | Explicit concurrency/duration harness against a published synthetic dev/staging board. |
+| Test location                                                                    | Coverage and extension                                                                                                                  |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [foundation.test.ts](../tests/foundation.test.ts)                                | Actor role, approval, route policy, origin, invalid payload and error envelope; extend for auth/HTTP helpers.                           |
+| [domain.test.ts](../tests/domain.test.ts)                                        | Score validation/rank normalization, CSV escaping and image sanitation; use pure deterministic fixtures.                                |
+| [foundation.integration.ts](../tests/foundation.integration.ts)                  | Built-app HTTP tests with real PostgreSQL and provider/storage stubs; validates registration, role access, rosters and payment.         |
+| [event.integration-cases.ts](../tests/event.integration-cases.ts)                | Attendance, rounds, judges, evaluation editing and visibility including concurrency and stale writes; called by foundation integration. |
+| [smoke-neon.ts](../scripts/smoke-neon.ts), [smoke-ui.ts](../scripts/smoke-ui.ts) | Real dev provider/storage and optional Chrome flow, synthetic data only.                                                                |
+| [load-leaderboard.ts](../scripts/load-leaderboard.ts)                            | Explicit concurrency/duration harness against a published synthetic dev/staging board.                                                  |
 
 Tests should assert backend enforcement through API paths in addition to unit logic. Keep fixtures synthetic and use a separate test DB for every full integration run. Do not mutate real event state for tests. Run the live smoke only in an authorized development rehearsal, and state precisely which checks actually ran.
 

@@ -1,20 +1,45 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import type { Approval, AttendanceTeam, DayRoster, Evaluation, LeaderboardEntry, Payment, Round, TeamDetail, TeamSummary } from "../src/contracts/models";
+import type {
+  Approval,
+  AttendanceTeam,
+  DayRoster,
+  Evaluation,
+  LeaderboardEntry,
+  Payment,
+  Round,
+  TeamDetail,
+  TeamSummary,
+} from "../src/contracts/models";
 
-export async function exerciseEventRoutes(baseUrl: string, origin: string, objects: Map<string, Buffer>) {
+export async function exerciseEventRoutes(
+  baseUrl: string,
+  origin: string,
+  objects: Map<string, Buffer>,
+) {
   const admin = "fixture-admin";
   const rep = "fixture-new-rep";
   const judge = "fixture-judge";
   const otherJudge = "fixture-other-judge";
-  const call = (path: string, id?: string, method = "GET", body?: unknown) => fetch(`${baseUrl}${path}`, {
-    method, redirect: "manual", headers: {
-      ...(id ? { Cookie: `__Secure-neon-auth.session_token=${id}` } : {}),
-      ...(!["GET", "HEAD"].includes(method) ? { Origin: origin } : {}),
-      ...(body !== undefined && !(body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
-    }, body: body instanceof FormData ? body : body === undefined ? undefined : JSON.stringify(body),
-  });
+  const call = (path: string, id?: string, method = "GET", body?: unknown) =>
+    fetch(`${baseUrl}${path}`, {
+      method,
+      redirect: "manual",
+      headers: {
+        ...(id ? { Cookie: `__Secure-neon-auth.session_token=${id}` } : {}),
+        ...(!["GET", "HEAD"].includes(method) ? { Origin: origin } : {}),
+        ...(body !== undefined && !(body instanceof FormData)
+          ? { "Content-Type": "application/json" }
+          : {}),
+      },
+      body:
+        body instanceof FormData
+          ? body
+          : body === undefined
+            ? undefined
+            : JSON.stringify(body),
+    });
   async function data<T>(response: Response, expected = 200): Promise<T> {
     const body = await response.json();
     assert.equal(response.status, expected, JSON.stringify(body));
@@ -28,65 +53,235 @@ export async function exerciseEventRoutes(baseUrl: string, origin: string, objec
   }
 
   const adminCreatedName = `Admin-created Club ${randomUUID()}`;
-  const adminCreated = await data<TeamSummary>(await call("/api/admin/teams", admin, "POST", { name: adminCreatedName, representativeId: "fixture-admin-created-rep" }), 201);
+  const adminCreated = await data<TeamSummary>(
+    await call("/api/admin/teams", admin, "POST", {
+      name: adminCreatedName,
+      representativeId: "fixture-admin-created-rep",
+    }),
+    201,
+  );
   const createdPath = `/api/admin/teams/${adminCreated.id}`;
-  const renamed = await data<TeamSummary>(await call(createdPath, admin, "PATCH", { name: `${adminCreatedName} renamed`, version: adminCreated.version }));
+  const renamed = await data<TeamSummary>(
+    await call(createdPath, admin, "PATCH", {
+      name: `${adminCreatedName} renamed`,
+      version: adminCreated.version,
+    }),
+  );
   assert.equal(renamed.version, 2);
-  assert.equal((await data<TeamSummary[]>(await call("/api/admin/teams?approvalStatus=PENDING", admin))).some((team) => team.id === adminCreated.id), true);
+  assert.equal(
+    (
+      await data<TeamSummary[]>(
+        await call("/api/admin/teams?approvalStatus=PENDING", admin),
+      )
+    ).some((team) => team.id === adminCreated.id),
+    true,
+  );
   assert.equal((await call(createdPath, admin, "DELETE")).status, 204);
   await denied(await call("/api/me", "fixture-admin-created-rep"), 403);
-  const provisionedJudge = await data<{ id: string; isActive: boolean }>(await call("/api/admin/judges", admin, "POST", { userId: "fixture-admin-created-judge" }), 201);
+  const provisionedJudge = await data<{ id: string; isActive: boolean }>(
+    await call("/api/admin/judges", admin, "POST", {
+      userId: "fixture-admin-created-judge",
+    }),
+    201,
+  );
   assert.equal(provisionedJudge.isActive, true);
-  assert.equal((await data<{ id: string }[]>(await call("/api/admin/judges", admin))).some((judge) => judge.id === provisionedJudge.id), true);
-  assert.equal((await call(`/api/admin/judges/${provisionedJudge.id}`, admin, "DELETE")).status, 204);
+  assert.equal(
+    (await data<{ id: string }[]>(await call("/api/admin/judges", admin))).some(
+      (judge) => judge.id === provisionedJudge.id,
+    ),
+    true,
+  );
+  assert.equal(
+    (await call(`/api/admin/judges/${provisionedJudge.id}`, admin, "DELETE"))
+      .status,
+    204,
+  );
   await denied(await call("/api/me", provisionedJudge.id), 403);
 
-  const registration = { clubName: `Integration Club ${randomUUID()}`, repName: "Demo Representative", email: "demo@example.invalid" };
-  await denied(await call("/api/registration", rep, "POST", { ...registration, role: "ADMIN" }), 422);
-  const registered = await data<{ teamId: string; approvalStatus: Approval }>(await call("/api/registration", rep, "POST", registration), 201);
+  const registration = {
+    clubName: `Integration Club ${randomUUID()}`,
+    repName: "Demo Representative",
+    email: "demo@example.invalid",
+  };
+  await denied(
+    await call("/api/registration", rep, "POST", {
+      ...registration,
+      role: "ADMIN",
+    }),
+    422,
+  );
+  const registered = await data<{ teamId: string; approvalStatus: Approval }>(
+    await call("/api/registration", rep, "POST", registration),
+    201,
+  );
   assert.equal(registered.approvalStatus, "PENDING");
-  assert.equal((await data<typeof registered>(await call("/api/registration", rep, "POST", registration), 201)).teamId, registered.teamId);
-  await denied(await call("/api/registration", "fixture-new-rep2", "POST", registration), 409);
+  assert.equal(
+    (
+      await data<typeof registered>(
+        await call("/api/registration", rep, "POST", registration),
+        201,
+      )
+    ).teamId,
+    registered.teamId,
+  );
+  await denied(
+    await call("/api/registration", "fixture-new-rep2", "POST", registration),
+    409,
+  );
   await denied(await call("/api/teams/me", rep), 403, "APPROVAL_REQUIRED");
   const teamId = registered.teamId;
   const adminTeamPath = `/api/admin/teams/${teamId}`;
-  await denied(await call(`${adminTeamPath}/approval`, rep, "PATCH", { status: "APPROVED", version: 1 }), 403);
-  await denied(await call(`${adminTeamPath}/approval`, judge, "PATCH", { status: "APPROVED", version: 1 }), 403);
-  await data<TeamSummary>(await call(`${adminTeamPath}/approval`, admin, "PATCH", { status: "APPROVED", version: 1 }));
-  const readTeam = () => call("/api/teams/me", rep).then((response) => data<TeamDetail>(response));
+  await denied(
+    await call(`${adminTeamPath}/approval`, rep, "PATCH", {
+      status: "APPROVED",
+      version: 1,
+    }),
+    403,
+  );
+  await denied(
+    await call(`${adminTeamPath}/approval`, judge, "PATCH", {
+      status: "APPROVED",
+      version: 1,
+    }),
+    403,
+  );
+  await data<TeamSummary>(
+    await call(`${adminTeamPath}/approval`, admin, "PATCH", {
+      status: "APPROVED",
+      version: 1,
+    }),
+  );
+  const readTeam = () =>
+    call("/api/teams/me", rep).then((response) => data<TeamDetail>(response));
   let team = await readTeam();
-  await denied(await call("/api/teams/me", rep, "PATCH", { name: "Unreviewed rename", version: team.version }), 403);
-  assert.equal((await data<TeamSummary>(await call("/api/teams/me", rep, "PATCH", { name: team.name, version: team.version }))).version, team.version);
-  const constantInput = { members: Array.from({ length: 4 }, (_, index) => ({ name: `Constant ${index + 1}` })), version: team.version };
-  team = await data<TeamDetail>(await call("/api/teams/me/roster/constant", rep, "PUT", constantInput));
+  await denied(
+    await call("/api/teams/me", rep, "PATCH", {
+      name: "Unreviewed rename",
+      version: team.version,
+    }),
+    403,
+  );
+  assert.equal(
+    (
+      await data<TeamSummary>(
+        await call("/api/teams/me", rep, "PATCH", {
+          name: team.name,
+          version: team.version,
+        }),
+      )
+    ).version,
+    team.version,
+  );
+  const constantInput = {
+    members: Array.from({ length: 4 }, (_, index) => ({
+      name: `Constant ${index + 1}`,
+    })),
+    version: team.version,
+  };
+  team = await data<TeamDetail>(
+    await call("/api/teams/me/roster/constant", rep, "PUT", constantInput),
+  );
   assert.equal(team.constantsLocked, true);
   assert.deepEqual(team.rosters[0].constant, team.rosters[1].constant);
-  await denied(await call("/api/teams/me/roster/constant", rep, "PUT", { ...constantInput, version: team.version }), 409, "CONSTANT_LOCKED");
+  await denied(
+    await call("/api/teams/me/roster/constant", rep, "PUT", {
+      ...constantInput,
+      version: team.version,
+    }),
+    409,
+    "CONSTANT_LOCKED",
+  );
 
   const variablePath = "/api/teams/me/roster/variable";
-  const add = (day: number, member: { name: string } | { existingMemberId: string }, version: number) => call(variablePath, rep, "POST", { day, member, version });
-  let day1 = await data<DayRoster>(await add(1, { name: "Shared variable" }, team.version), 201);
+  const add = (
+    day: number,
+    member: { name: string } | { existingMemberId: string },
+    version: number,
+  ) => call(variablePath, rep, "POST", { day, member, version });
+  let day1 = await data<DayRoster>(
+    await add(1, { name: "Shared variable" }, team.version),
+    201,
+  );
   const shared = day1.variable[0];
-  const day2 = await data<DayRoster>(await add(2, { existingMemberId: shared.id }, day1.version), 201);
+  const day2 = await data<DayRoster>(
+    await add(2, { existingMemberId: shared.id }, day1.version),
+    201,
+  );
   assert.equal(day2.variable[0].id, shared.id);
-  day1 = await data<DayRoster>(await call(`${variablePath}/${shared.id}?day=1`, rep, "PATCH", { replacement: { name: "Day one replacement" }, version: day2.version }));
+  day1 = await data<DayRoster>(
+    await call(`${variablePath}/${shared.id}?day=1`, rep, "PATCH", {
+      replacement: { name: "Day one replacement" },
+      version: day2.version,
+    }),
+  );
   assert.equal((await readTeam()).rosters[1].variable[0].id, shared.id);
-  const removed = await data<DayRoster>(await call(`${variablePath}/${shared.id}?day=2&version=${day1.version}`, rep, "DELETE"));
+  const removed = await data<DayRoster>(
+    await call(
+      `${variablePath}/${shared.id}?day=2&version=${day1.version}`,
+      rep,
+      "DELETE",
+    ),
+  );
   assert.equal(removed.variable.length, 0);
-  const restored = await data<DayRoster>(await add(2, { existingMemberId: shared.id }, removed.version), 201);
+  const restored = await data<DayRoster>(
+    await add(2, { existingMemberId: shared.id }, removed.version),
+    201,
+  );
   day1 = await data<DayRoster>(await call("/api/teams/me/roster?day=1", rep));
   assert.equal(day1.version, restored.version);
-  for (const name of ["Variable 2", "Variable 3"]) day1 = await data<DayRoster>(await add(1, { name }, day1.version), 201);
-  const race = await Promise.all([add(1, { name: "Variable 4A" }, day1.version), add(1, { name: "Variable 4B" }, day1.version)]);
+  for (const name of ["Variable 2", "Variable 3"])
+    day1 = await data<DayRoster>(await add(1, { name }, day1.version), 201);
+  const race = await Promise.all([
+    add(1, { name: "Variable 4A" }, day1.version),
+    add(1, { name: "Variable 4B" }, day1.version),
+  ]);
   assert.deepEqual(race.map((response) => response.status).sort(), [201, 409]);
   team = await readTeam();
   assert.equal(team.rosters[0].count, 8);
-  await denied(await add(1, { name: "Variable 5" }, team.version), 409, "ROSTER_LIMIT");
-  await denied(await add(2, { existingMemberId: team.rosters[0].constant[0].id }, team.version), 409);
-  const unrelatedTeam = await data<TeamDetail>(await call("/api/teams/me", "fixture-rep-approved"));
-  const unrelatedRoster = await data<TeamDetail>(await call(`/api/admin/teams/${unrelatedTeam.id}/roster/constant`, admin, "PUT", { members: [1, 2, 3, 4].map((index) => ({ name: `Unrelated ${index}` })), version: unrelatedTeam.version }));
-  await denied(await add(2, { existingMemberId: unrelatedRoster.rosters[0].constant[0].id }, team.version), 404, "NOT_FOUND");
-  await denied(await call(`${variablePath}/${randomUUID()}?day=2&version=${team.version}`, rep, "DELETE"), 404);
+  await denied(
+    await add(1, { name: "Variable 5" }, team.version),
+    409,
+    "ROSTER_LIMIT",
+  );
+  await denied(
+    await add(
+      2,
+      { existingMemberId: team.rosters[0].constant[0].id },
+      team.version,
+    ),
+    409,
+  );
+  const unrelatedTeam = await data<TeamDetail>(
+    await call("/api/teams/me", "fixture-rep-approved"),
+  );
+  const unrelatedRoster = await data<TeamDetail>(
+    await call(
+      `/api/admin/teams/${unrelatedTeam.id}/roster/constant`,
+      admin,
+      "PUT",
+      {
+        members: [1, 2, 3, 4].map((index) => ({ name: `Unrelated ${index}` })),
+        version: unrelatedTeam.version,
+      },
+    ),
+  );
+  await denied(
+    await add(
+      2,
+      { existingMemberId: unrelatedRoster.rosters[0].constant[0].id },
+      team.version,
+    ),
+    404,
+    "NOT_FOUND",
+  );
+  await denied(
+    await call(
+      `${variablePath}/${randomUUID()}?day=2&version=${team.version}`,
+      rep,
+      "DELETE",
+    ),
+    404,
+  );
   await denied(await call(adminTeamPath, "fixture-rep-approved"), 403);
 
   const upload = (bytes: Uint8Array, type: string) => {
@@ -94,106 +289,380 @@ export async function exerciseEventRoutes(baseUrl: string, origin: string, objec
     form.set("file", new Blob([Buffer.from(bytes)], { type }), "demo.png");
     return form;
   };
-  const image = await sharp({ create: { width: 4, height: 4, channels: 3, background: "blue" } }).png().toBuffer();
-  await denied(await call("/api/teams/me/logo", rep, "POST", upload(image, "image/jpeg")), 415, "UPLOAD_INVALID");
-  const escalatedPath = upload(image, "image/png"); escalatedPath.set("key", "payment/other-team/evil.webp");
-  await denied(await call("/api/teams/me/logo", rep, "POST", escalatedPath), 422, "UPLOAD_INVALID");
-  const logo = await data<{ logoUrl: string }>(await call("/api/teams/me/logo", rep, "POST", upload(image, "image/png")));
+  const image = await sharp({
+    create: { width: 4, height: 4, channels: 3, background: "blue" },
+  })
+    .png()
+    .toBuffer();
+  await denied(
+    await call("/api/teams/me/logo", rep, "POST", upload(image, "image/jpeg")),
+    415,
+    "UPLOAD_INVALID",
+  );
+  const escalatedPath = upload(image, "image/png");
+  escalatedPath.set("key", "payment/other-team/evil.webp");
+  await denied(
+    await call("/api/teams/me/logo", rep, "POST", escalatedPath),
+    422,
+    "UPLOAD_INVALID",
+  );
+  const logo = await data<{ logoUrl: string }>(
+    await call("/api/teams/me/logo", rep, "POST", upload(image, "image/png")),
+  );
   assert.equal((await call(logo.logoUrl, rep)).status, 200);
   await denied(await call(logo.logoUrl), 404);
-  const firstPayment = await data<{ paymentId: string }>(await call("/api/teams/me/payment", rep, "POST", upload(image, "image/png")), 201);
-  const pendingPayments = await data<Payment[]>(await call("/api/admin/payments?status=PENDING", admin));
-  assert.ok(pendingPayments.some((payment) => payment.id === firstPayment.paymentId));
+  const firstPayment = await data<{ paymentId: string }>(
+    await call(
+      "/api/teams/me/payment",
+      rep,
+      "POST",
+      upload(image, "image/png"),
+    ),
+    201,
+  );
+  const pendingPayments = await data<Payment[]>(
+    await call("/api/admin/payments?status=PENDING", admin),
+  );
+  assert.ok(
+    pendingPayments.some((payment) => payment.id === firstPayment.paymentId),
+  );
   assert.ok(pendingPayments.every((payment) => !("evidenceKey" in payment)));
   const evidencePath = `/api/admin/payments/${firstPayment.paymentId}/evidence`;
   await denied(await call(evidencePath, rep), 403);
   await denied(await call(evidencePath), 401);
-  assert.equal((await call(evidencePath, admin)).headers.get("content-type"), "image/webp");
+  assert.equal(
+    (await call(evidencePath, admin)).headers.get("content-type"),
+    "image/webp",
+  );
   const before = objects.size;
-  await denied(await call("/api/teams/me/payment", rep, "POST", upload(image, "image/png")), 409);
+  await denied(
+    await call(
+      "/api/teams/me/payment",
+      rep,
+      "POST",
+      upload(image, "image/png"),
+    ),
+    409,
+  );
   assert.equal(objects.size, before);
-  await data<Payment>(await call(`/api/admin/payments/${firstPayment.paymentId}`, admin, "PATCH", { status: "REJECTED", reason: "Demo review", version: 1 }));
-  const replacement = await data<{ paymentId: string }>(await call("/api/teams/me/payment", rep, "POST", upload(image, "image/png")), 201);
-  await data<Payment>(await call(`/api/admin/payments/${replacement.paymentId}`, admin, "PATCH", { status: "VERIFIED", version: 1 }));
+  await data<Payment>(
+    await call(
+      `/api/admin/payments/${firstPayment.paymentId}`,
+      admin,
+      "PATCH",
+      { status: "REJECTED", reason: "Demo review", version: 1 },
+    ),
+  );
+  const replacement = await data<{ paymentId: string }>(
+    await call(
+      "/api/teams/me/payment",
+      rep,
+      "POST",
+      upload(image, "image/png"),
+    ),
+    201,
+  );
+  await data<Payment>(
+    await call(`/api/admin/payments/${replacement.paymentId}`, admin, "PATCH", {
+      status: "VERIFIED",
+      version: 1,
+    }),
+  );
   assert.equal((await readTeam()).paymentStatus, "VERIFIED");
 
   const attendancePath = `/api/admin/attendance?day=1&teamId=${teamId}`;
-  const [attendance] = await data<AttendanceTeam[]>(await call(attendancePath, admin));
+  const [attendance] = await data<AttendanceTeam[]>(
+    await call(attendancePath, admin),
+  );
   assert.equal(attendance.members.length, 8);
-  const marks = [{ memberId: attendance.members[0].id, status: "PRESENT" }, { memberId: attendance.members[1].id, status: "ABSENT" }];
-  const attendanceInput = { day: 1, teamId, version: attendance.version, marks };
-  await denied(await call("/api/admin/attendance", admin, "PUT", { ...attendanceInput, marks: [{ memberId: randomUUID(), status: "ABSENT" }] }), 422);
-  const saved = await data<AttendanceTeam>(await call("/api/admin/attendance", admin, "PUT", attendanceInput));
-  assert.equal(saved.members.filter((member) => member.status === "UNMARKED").length, 6);
-  await denied(await call("/api/admin/attendance", admin, "PUT", attendanceInput), 409, "VERSION_CONFLICT");
-  const attendanceRace = await Promise.all(["PRESENT", "ABSENT"].map((status) => call("/api/admin/attendance", admin, "PUT", { ...attendanceInput, version: saved.version, marks: [{ memberId: attendance.members[2].id, status }] })));
-  assert.deepEqual(attendanceRace.map((response) => response.status).sort(), [200, 409]);
+  const marks = [
+    { memberId: attendance.members[0].id, status: "PRESENT" },
+    { memberId: attendance.members[1].id, status: "ABSENT" },
+  ];
+  const attendanceInput = {
+    day: 1,
+    teamId,
+    version: attendance.version,
+    marks,
+  };
+  await denied(
+    await call("/api/admin/attendance", admin, "PUT", {
+      ...attendanceInput,
+      marks: [{ memberId: randomUUID(), status: "ABSENT" }],
+    }),
+    422,
+  );
+  const saved = await data<AttendanceTeam>(
+    await call("/api/admin/attendance", admin, "PUT", attendanceInput),
+  );
+  assert.equal(
+    saved.members.filter((member) => member.status === "UNMARKED").length,
+    6,
+  );
+  await denied(
+    await call("/api/admin/attendance", admin, "PUT", attendanceInput),
+    409,
+    "VERSION_CONFLICT",
+  );
+  const attendanceRace = await Promise.all(
+    ["PRESENT", "ABSENT"].map((status) =>
+      call("/api/admin/attendance", admin, "PUT", {
+        ...attendanceInput,
+        version: saved.version,
+        marks: [{ memberId: attendance.members[2].id, status }],
+      }),
+    ),
+  );
+  assert.deepEqual(
+    attendanceRace.map((response) => response.status).sort(),
+    [200, 409],
+  );
   const currentTeam = await readTeam();
-  await denied(await call(`${variablePath}/${team.rosters[0].variable[0].id}?day=1&version=${currentTeam.version}`, rep, "DELETE"), 409, "HISTORY_CONFLICT");
+  await denied(
+    await call(
+      `${variablePath}/${team.rosters[0].variable[0].id}?day=1&version=${currentTeam.version}`,
+      rep,
+      "DELETE",
+    ),
+    409,
+    "HISTORY_CONFLICT",
+  );
   const editedMember = currentTeam.rosters[0].constant[0];
-  await data(await call(`${adminTeamPath}/members/${editedMember.id}`, admin, "PATCH", { name: "Renamed constant", version: editedMember.version }));
-  assert.equal((await readTeam()).rosters[0].constant.find((member) => member.id === editedMember.id)?.name, "Renamed constant");
-  assert.equal((await data<AttendanceTeam[]>(await call(attendancePath, admin)))[0].members.find((member) => member.id === editedMember.id)?.name, editedMember.name);
-  const exported = await call(`/api/admin/attendance/export?day=1&teamId=${teamId}`, admin);
+  await data(
+    await call(`${adminTeamPath}/members/${editedMember.id}`, admin, "PATCH", {
+      name: "Renamed constant",
+      version: editedMember.version,
+    }),
+  );
+  assert.equal(
+    (await readTeam()).rosters[0].constant.find(
+      (member) => member.id === editedMember.id,
+    )?.name,
+    "Renamed constant",
+  );
+  assert.equal(
+    (
+      await data<AttendanceTeam[]>(await call(attendancePath, admin))
+    )[0].members.find((member) => member.id === editedMember.id)?.name,
+    editedMember.name,
+  );
+  const exported = await call(
+    `/api/admin/attendance/export?day=1&teamId=${teamId}`,
+    admin,
+  );
   assert.equal(exported.status, 200);
   assert.match(await exported.text(), /UNMARKED/);
-  await denied(await call(`/api/admin/attendance/export?day=1&teamId=${teamId}`, rep), 403);
-  const [dayTwoAttendance] = await data<AttendanceTeam[]>(await call(`/api/admin/attendance?day=2&teamId=${teamId}`, admin));
-  assert.equal(dayTwoAttendance.members.filter((member) => member.status !== "UNMARKED").length, 0);
+  await denied(
+    await call(`/api/admin/attendance/export?day=1&teamId=${teamId}`, rep),
+    403,
+  );
+  const [dayTwoAttendance] = await data<AttendanceTeam[]>(
+    await call(`/api/admin/attendance?day=2&teamId=${teamId}`, admin),
+  );
+  assert.equal(
+    dayTwoAttendance.members.filter((member) => member.status !== "UNMARKED")
+      .length,
+    0,
+  );
 
-  const round1 = await data<Round>(await call("/api/admin/rounds", admin, "POST", { name: "Test Round 1", order: 1, criteria: [{ name: "A", maxScore: 10 }, { name: "B", maxScore: 20 }] }), 201);
-  const round2 = await data<Round>(await call("/api/admin/rounds", admin, "POST", { name: "Test Round 2", order: 2, criteria: [{ name: "C", maxScore: 20 }] }), 201);
-  const disposable = await data<Round>(await call("/api/admin/rounds", admin, "POST", { name: "Unscored Round", order: 3, criteria: [{ name: "Original", maxScore: 10 }] }), 201);
-  const editedRound = await data<Round>(await call(`/api/admin/rounds/${disposable.id}`, admin, "PATCH", { criteria: [{ name: "Updated", maxScore: 15 }], version: disposable.version }));
+  const round1 = await data<Round>(
+    await call("/api/admin/rounds", admin, "POST", {
+      name: "Test Round 1",
+      order: 1,
+      criteria: [
+        { name: "A", maxScore: 10 },
+        { name: "B", maxScore: 20 },
+      ],
+    }),
+    201,
+  );
+  const round2 = await data<Round>(
+    await call("/api/admin/rounds", admin, "POST", {
+      name: "Test Round 2",
+      order: 2,
+      criteria: [{ name: "C", maxScore: 20 }],
+    }),
+    201,
+  );
+  const disposable = await data<Round>(
+    await call("/api/admin/rounds", admin, "POST", {
+      name: "Unscored Round",
+      order: 3,
+      criteria: [{ name: "Original", maxScore: 10 }],
+    }),
+    201,
+  );
+  const editedRound = await data<Round>(
+    await call(`/api/admin/rounds/${disposable.id}`, admin, "PATCH", {
+      criteria: [{ name: "Updated", maxScore: 15 }],
+      version: disposable.version,
+    }),
+  );
   assert.equal(editedRound.criteria[0].name, "Updated");
-  assert.equal((await call(`/api/admin/rounds/${disposable.id}`, admin, "DELETE")).status, 204);
+  assert.equal(
+    (await call(`/api/admin/rounds/${disposable.id}`, admin, "DELETE")).status,
+    204,
+  );
   assert.equal(await data(await call("/api/rounds/active", judge)), null);
-  const activate = (roundId: string) => call(`/api/admin/rounds/${roundId}/activate`, admin, "POST");
-  const roundRace = await Promise.all([activate(round1.id), activate(round2.id)]);
+  const activate = (roundId: string) =>
+    call(`/api/admin/rounds/${roundId}/activate`, admin, "POST");
+  const roundRace = await Promise.all([
+    activate(round1.id),
+    activate(round2.id),
+  ]);
   assert.ok(roundRace.every((response) => response.status === 200));
-  assert.equal((await data<Round[]>(await call("/api/admin/rounds", admin))).filter((round) => round.isActive).length, 1);
+  assert.equal(
+    (await data<Round[]>(await call("/api/admin/rounds", admin))).filter(
+      (round) => round.isActive,
+    ).length,
+    1,
+  );
   await data<Round>(await activate(round1.id));
-  await denied(await call(`/api/admin/rounds/${round2.id}/activate`, judge, "POST"), 403);
-  await data(await call("/api/admin/judge-assignments", admin, "PUT", { assignments: [{ judgeId: judge, teamId }] }));
-  assert.deepEqual(await data(await call("/api/admin/judge-assignments", admin)), [{ judgeId: judge, teamId }]);
-  assert.equal((await data<{ id: string }[]>(await call("/api/judge/teams", judge)))[0].id, teamId);
+  await denied(
+    await call(`/api/admin/rounds/${round2.id}/activate`, judge, "POST"),
+    403,
+  );
+  await data(
+    await call("/api/admin/judge-assignments", admin, "PUT", {
+      assignments: [{ judgeId: judge, teamId }],
+    }),
+  );
+  assert.deepEqual(
+    await data(await call("/api/admin/judge-assignments", admin)),
+    [{ judgeId: judge, teamId }],
+  );
+  assert.equal(
+    (await data<{ id: string }[]>(await call("/api/judge/teams", judge)))[0].id,
+    teamId,
+  );
   assert.deepEqual(await data(await call("/api/judge/teams", otherJudge)), []);
   const evalPath = `/api/judge/evaluations/${teamId}/${round1.id}`;
-  const scores = [{ criterionId: round1.criteria[0].id, score: 8 }, { criterionId: round1.criteria[1].id, score: 17 }];
-  await denied(await call(evalPath, otherJudge, "PUT", { scores }), 403, "ASSIGNMENT_REQUIRED");
-  await denied(await call(evalPath, judge, "PUT", { scores: [scores[0], scores[0]] }), 422);
-  await denied(await call(evalPath, judge, "PUT", { scores: [{ ...scores[0], score: 11 }, scores[1]] }), 422);
-  let evaluation = await data<Evaluation>(await call(evalPath, judge, "PUT", { scores }));
+  const scores = [
+    { criterionId: round1.criteria[0].id, score: 8 },
+    { criterionId: round1.criteria[1].id, score: 17 },
+  ];
+  await denied(
+    await call(evalPath, otherJudge, "PUT", { scores }),
+    403,
+    "ASSIGNMENT_REQUIRED",
+  );
+  await denied(
+    await call(evalPath, judge, "PUT", { scores: [scores[0], scores[0]] }),
+    422,
+  );
+  await denied(
+    await call(evalPath, judge, "PUT", {
+      scores: [{ ...scores[0], score: 11 }, scores[1]],
+    }),
+    422,
+  );
+  let evaluation = await data<Evaluation>(
+    await call(evalPath, judge, "PUT", { scores }),
+  );
   const initialId = evaluation.id;
-  assert.equal((await data<Evaluation[]>(await call(`/api/judge/evaluations?roundId=${round1.id}`, judge)))[0].id, initialId);
-  assert.deepEqual(await data(await call(`/api/judge/evaluations?roundId=${round1.id}`, otherJudge)), []);
+  assert.equal(
+    (
+      await data<Evaluation[]>(
+        await call(`/api/judge/evaluations?roundId=${round1.id}`, judge),
+      )
+    )[0].id,
+    initialId,
+  );
+  assert.deepEqual(
+    await data(
+      await call(`/api/judge/evaluations?roundId=${round1.id}`, otherJudge),
+    ),
+    [],
+  );
   await denied(await call(evalPath, judge, "PUT", { scores }), 409);
-  evaluation = await data<Evaluation>(await call(evalPath, judge, "PUT", { scores: [{ ...scores[0], score: 10 }, { ...scores[1], score: 20 }], version: evaluation.version }));
+  evaluation = await data<Evaluation>(
+    await call(evalPath, judge, "PUT", {
+      scores: [
+        { ...scores[0], score: 10 },
+        { ...scores[1], score: 20 },
+      ],
+      version: evaluation.version,
+    }),
+  );
   assert.equal(evaluation.id, initialId);
   assert.equal(evaluation.version, 2);
   await denied(await call(evalPath, judge, "PUT", { scores, version: 1 }), 409);
-  await denied(await call("/api/admin/judge-assignments", admin, "PUT", { assignments: [{ judgeId: otherJudge, teamId }] }), 409);
+  await denied(
+    await call("/api/admin/judge-assignments", admin, "PUT", {
+      assignments: [{ judgeId: otherJudge, teamId }],
+    }),
+    409,
+  );
   await denied(await call("/api/leaderboard"), 403, "LEADERBOARD_PRIVATE");
-  assert.deepEqual(await data(await call("/api/admin/settings/leaderboard", admin)), { public: false });
-  const preview = await data<{ public: boolean; entries: LeaderboardEntry[] }>(await call("/api/leaderboard", admin));
+  assert.deepEqual(
+    await data(await call("/api/admin/settings/leaderboard", admin)),
+    { public: false },
+  );
+  const preview = await data<{ public: boolean; entries: LeaderboardEntry[] }>(
+    await call("/api/leaderboard", admin),
+  );
   assert.equal(preview.public, false);
-  assert.equal(preview.entries.find((entry) => entry.name === registration.clubName)?.score, 500);
-  const switchRace = await Promise.all([activate(round2.id), call(evalPath, judge, "PUT", { scores: [{ ...scores[0], score: 10 }, { ...scores[1], score: 20 }], version: evaluation.version })]);
+  assert.equal(
+    preview.entries.find((entry) => entry.name === registration.clubName)
+      ?.score,
+    500,
+  );
+  const switchRace = await Promise.all([
+    activate(round2.id),
+    call(evalPath, judge, "PUT", {
+      scores: [
+        { ...scores[0], score: 10 },
+        { ...scores[1], score: 20 },
+      ],
+      version: evaluation.version,
+    }),
+  ]);
   assert.equal(switchRace[0].status, 200);
   assert.ok([200, 409].includes(switchRace[1].status));
-  await denied(await call(evalPath, judge, "PUT", { scores, version: evaluation.version }), 409, "ROUND_INACTIVE");
-  await denied(await call(`/api/admin/rounds/${round1.id}`, admin, "DELETE"), 409);
-  await data<Evaluation>(await call(`/api/judge/evaluations/${teamId}/${round2.id}`, judge, "PUT", { scores: [{ criterionId: round2.criteria[0].id, score: 20 }] }));
-  await data(await call("/api/admin/settings/leaderboard", admin, "PATCH", { public: true }));
-  const published = await data<{ public: boolean; entries: LeaderboardEntry[] }>(await call("/api/leaderboard"));
+  await denied(
+    await call(evalPath, judge, "PUT", { scores, version: evaluation.version }),
+    409,
+    "ROUND_INACTIVE",
+  );
+  await denied(
+    await call(`/api/admin/rounds/${round1.id}`, admin, "DELETE"),
+    409,
+  );
+  await data<Evaluation>(
+    await call(`/api/judge/evaluations/${teamId}/${round2.id}`, judge, "PUT", {
+      scores: [{ criterionId: round2.criteria[0].id, score: 20 }],
+    }),
+  );
+  await data(
+    await call("/api/admin/settings/leaderboard", admin, "PATCH", {
+      public: true,
+    }),
+  );
+  const published = await data<{
+    public: boolean;
+    entries: LeaderboardEntry[];
+  }>(await call("/api/leaderboard"));
   assert.equal(published.entries[0].score, 1000);
   assert.equal(published.entries[0].rank, 1);
-  assert.deepEqual(Object.keys(published.entries[0]).sort(), ["logoUrl", "name", "rank", "score"]);
+  assert.deepEqual(Object.keys(published.entries[0]).sort(), [
+    "logoUrl",
+    "name",
+    "rank",
+    "score",
+  ]);
   assert.equal((await call(logo.logoUrl)).status, 200);
-  await data(await call("/api/admin/settings/leaderboard", admin, "PATCH", { public: false }));
+  await data(
+    await call("/api/admin/settings/leaderboard", admin, "PATCH", {
+      public: false,
+    }),
+  );
   await denied(await call("/api/leaderboard"), 403, "LEADERBOARD_PRIVATE");
   await denied(await call(logo.logoUrl), 404);
   assert.equal((await call(adminTeamPath, admin, "DELETE")).status, 204);
   await denied(await call("/api/me", rep), 403);
-  assert.equal((await data<AttendanceTeam[]>(await call(attendancePath, admin)))[0].members.length, 8);
+  assert.equal(
+    (await data<AttendanceTeam[]>(await call(attendancePath, admin)))[0].members
+      .length,
+    8,
+  );
 }

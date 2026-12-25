@@ -7,7 +7,15 @@ export function csvCell(value: string | number): string {
 }
 
 export function attendanceCsv(teams: AttendanceTeam[]): string {
-  const header = ["Day", "Club", "Member ID", "Member name", "Status"].map(csvCell).join(",");
-  const rows = teams.flatMap((team) => team.members.map((member) => [team.day, team.teamName, member.id, member.name, member.status].map(csvCell).join(",")));
+  const header = ["Day", "Club", "Member ID", "Member name", "Status"]
+    .map(csvCell)
+    .join(",");
+  const rows = teams.flatMap((team) =>
+    team.members.map((member) =>
+      [team.day, team.teamName, member.id, member.name, member.status]
+        .map(csvCell)
+        .join(","),
+    ),
+  );
   return [header, ...rows].join("\r\n") + "\r\n";
 }

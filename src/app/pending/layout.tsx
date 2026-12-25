@@ -4,8 +4,16 @@ import { SignOut } from "@/components/sign-out";
 
 export const dynamic = "force-dynamic";
 
-export default async function PendingLayout({ children }: { children: ReactNode }) {
+export default async function PendingLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
   await requireDashboardPage("/pending");
-  return <>{children}<SignOut /></>;
+  return (
+    <>
+      {children}
+      <SignOut />
+    </>
+  );
 }
-

@@ -14,25 +14,25 @@ Admins can create a pending team for an existing eligible provider identity, ren
 
 [teams.ts](../src/server/services/teams.ts) uses member identities and roster memberships rather than duplicating shared constants for each day.
 
-| Rule | Implementation |
-| --- | --- |
-| Constant members | `putConstants` accepts exactly four distinct same-team members, stores them under day 0, sets constantsLocked. |
-| Representative lock | Rep can submit constants once, only before either day's attendance starts. Existing lock or attendance lock returns CONSTANT_LOCKED. |
-| Administrative correction | Admin can replace all four constants including after attendance begins, subject to distinctness and variable overlap rules. |
-| Variable members | `changeVariable` enforces at most four per day. Can add, replace, or remove a membership on day 1 or day 2. |
-| Daily cap | Four shared constants plus up to four variables => at most eight per day. |
-| Identity reuse | A member can be variable on both days. Constants may not be variable on either day. Duplicate day membership is rejected. |
-| Names | Providing a name resolves a case-insensitive existing same-team member or creates one. Providing existingMemberId explicitly selects a same-team record. |
-| Admin rename | `updateMember` uses member version, rejects duplicate names within a team, bumps both member and team versions. |
-| Attendance cutoff | Representative variable changes for that day are blocked once day attendance starts. Admin roster corrections are permitted and historic attendance snapshots remain. |
+| Rule                      | Implementation                                                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Constant members          | `putConstants` accepts exactly four distinct same-team members, stores them under day 0, sets constantsLocked.                                                        |
+| Representative lock       | Rep can submit constants once, only before either day's attendance starts. Existing lock or attendance lock returns CONSTANT_LOCKED.                                  |
+| Administrative correction | Admin can replace all four constants including after attendance begins, subject to distinctness and variable overlap rules.                                           |
+| Variable members          | `changeVariable` enforces at most four per day. Can add, replace, or remove a membership on day 1 or day 2.                                                           |
+| Daily cap                 | Four shared constants plus up to four variables => at most eight per day.                                                                                             |
+| Identity reuse            | A member can be variable on both days. Constants may not be variable on either day. Duplicate day membership is rejected.                                             |
+| Names                     | Providing a name resolves a case-insensitive existing same-team member or creates one. Providing existingMemberId explicitly selects a same-team record.              |
+| Admin rename              | `updateMember` uses member version, rejects duplicate names within a team, bumps both member and team versions.                                                       |
+| Attendance cutoff         | Representative variable changes for that day are blocked once day attendance starts. Admin roster corrections are permitted and historic attendance snapshots remain. |
 
 Illustrative roster:
 
-| Slot | Day 1 | Day 2 |
-| --- | --- | --- |
+| Slot      | Day 1      | Day 2      |
+| --------- | ---------- | ---------- |
 | Constants | A, B, C, D | A, B, C, D |
 | Variables | E, F, G, H | E, I, J, K |
-| Count | 8 | 8 |
+| Count     | 8          | 8          |
 
 There can be more than eight distinct people across both days. The daily cap is enforced under the same team row lock for every roster change. A variable member removal deletes only the day-specific association; member identity remains available for history/reuse. Replacing a member is an atomic association change, not a rename that might accidentally affect another day. Same-member replacement is a no-op. Before constants are first submitted, the current constant list can be empty; attendance may begin with the available roster, so operators must coordinate roster completion.
 
@@ -119,10 +119,10 @@ if R = 0, score = 0
 An approved nonarchived team is included even with no evaluation. Equal weights apply across all configured rounds including inactive/unscored ones. There is no payment or attendance filter. Example with two rounds each max 10:
 
 | Club | Round 1 | Round 2 | Score / 1000 | Rank |
-| --- | --- | --- | --- | --- |
-| A | 9 | 8 | 850 | 1 |
-| B | 8 | 9 | 850 | 1 |
-| C | 8 | missing | 400 | 3 |
+| ---- | ------- | ------- | ------------ | ---- |
+| A    | 9       | 8       | 850          | 1    |
+| B    | 8       | 9       | 850          | 1    |
+| C    | 8       | missing | 400          | 3    |
 
 `rankTeams` uses exact rational BigInt comparison, descending order, shared competition ranking (1,1,3) and stable team-ID order for exact ties. It rounds to two decimal places only for display. More than one evaluation per team/round or invalid stored maxima causes an internal error, protecting against inconsistent persisted scoring data.
 

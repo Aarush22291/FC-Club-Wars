@@ -19,18 +19,18 @@ Open [http://localhost:3000](http://localhost:3000) and use /register or /login.
 
 ## Developer handbook
 
-| Document | Contents |
-| --- | --- |
-| [Architecture](docs/ARCHITECTURE.md) | Stack, folder map, request lifecycle and design decisions |
-| [Getting started](docs/GETTING_STARTED.md) | Prerequisites, Doppler, migrations, local development and tests |
-| [Database](docs/DATABASE.md) | Tables, relationships, locks, Drizzle migrations and Neon branches |
-| [API reference](docs/API_REFERENCE.md) | All implemented endpoints, payloads, DTOs, roles and errors |
-| [Authentication](docs/AUTHENTICATION.md) | Neon sessions, application access, provisioning and approval |
-| [Business logic](docs/BUSINESS_LOGIC.md) | Implemented roster, payment, attendance, rounds, judging and leaderboard rules |
-| [Frontend integration](docs/FRONTEND_INTEGRATION.md) | Pages, client utilities, example API calls, forms and errors |
-| [Contributing](docs/CONTRIBUTING.md) | Code patterns, owner coordination, feature/PR and testing workflow |
-| [Deployment](docs/DEPLOYMENT.md) | Environment isolation, proposed Vercel deployment, migration and recovery workflow |
-| [Project status](docs/PROJECT_STATUS.md) | Feature coverage, limitations, decision gates and remaining release work |
+| Document                                             | Contents                                                                           |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Architecture](docs/ARCHITECTURE.md)                 | Stack, folder map, request lifecycle and design decisions                          |
+| [Getting started](docs/GETTING_STARTED.md)           | Prerequisites, Doppler, migrations, local development and tests                    |
+| [Database](docs/DATABASE.md)                         | Tables, relationships, locks, Drizzle migrations and Neon branches                 |
+| [API reference](docs/API_REFERENCE.md)               | All implemented endpoints, payloads, DTOs, roles and errors                        |
+| [Authentication](docs/AUTHENTICATION.md)             | Neon sessions, application access, provisioning and approval                       |
+| [Business logic](docs/BUSINESS_LOGIC.md)             | Implemented roster, payment, attendance, rounds, judging and leaderboard rules     |
+| [Frontend integration](docs/FRONTEND_INTEGRATION.md) | Pages, client utilities, example API calls, forms and errors                       |
+| [Contributing](docs/CONTRIBUTING.md)                 | Code patterns, owner coordination, feature/PR and testing workflow                 |
+| [Deployment](docs/DEPLOYMENT.md)                     | Environment isolation, proposed Vercel deployment, migration and recovery workflow |
+| [Project status](docs/PROJECT_STATUS.md)             | Feature coverage, limitations, decision gates and remaining release work           |
 
 ## Quality checks
 

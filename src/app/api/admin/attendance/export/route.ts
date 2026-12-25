@@ -7,6 +7,17 @@ import { attendanceCsv } from "@/server/services/csv";
 export const GET = protectedRoute("ADMIN", async (request, _params, actor) => {
   const query = new URL(request.url).searchParams;
   const day = validate(dayQuerySchema, query.get("day"));
-  const rows = await listAttendance(actor, day, validate(idSchema.optional(), query.get("teamId") ?? undefined));
-  return new Response(attendanceCsv(rows), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="attendance-day-${day}.csv"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+  const rows = await listAttendance(
+    actor,
+    day,
+    validate(idSchema.optional(), query.get("teamId") ?? undefined),
+  );
+  return new Response(attendanceCsv(rows), {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="attendance-day-${day}.csv"`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 });

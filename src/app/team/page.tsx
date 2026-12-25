@@ -3,6 +3,10 @@ import { TeamSummary } from "@/components/team-summary";
 
 export default async function TeamDashboard() {
   await requireDashboardPage("/team");
-  return <><h1>Team dashboard</h1><TeamSummary /></>;
+  return (
+    <>
+      <h1>Team dashboard</h1>
+      <TeamSummary />
+    </>
+  );
 }
-

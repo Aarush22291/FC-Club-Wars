@@ -29,14 +29,40 @@ export default function Login() {
     }
   }
 
-  return <>
-    <h1>Sign in</h1>
-    <form onSubmit={signIn}>
-      <p><label htmlFor="email">Email</label><br /><input id="email" name="email" type="email" autoComplete="email" required /></p>
-      <p><label htmlFor="password">Password</label><br /><input id="password" name="password" type="password" autoComplete="current-password" required /></p>
-      {error && <p role="alert">{error}</p>}
-      <button type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</button>
-    </form><p><Link href="/register">Register your club</Link></p>
-  </>;
+  return (
+    <>
+      <h1>Sign in</h1>
+      <form onSubmit={signIn}>
+        <p>
+          <label htmlFor="email">Email</label>
+          <br />
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+          />
+        </p>
+        <p>
+          <label htmlFor="password">Password</label>
+          <br />
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+          />
+        </p>
+        {error && <p role="alert">{error}</p>}
+        <button type="submit" disabled={pending}>
+          {pending ? "Signing in…" : "Sign in"}
+        </button>
+      </form>
+      <p>
+        <Link href="/register">Register your club</Link>
+      </p>
+    </>
+  );
 }
-

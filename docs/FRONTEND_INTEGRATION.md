@@ -4,21 +4,21 @@ The current App Router UI is a functional integration baseline. Dashboard owners
 
 ## Screen and API map
 
-| Page | Main implementation | Data/operations |
-| --- | --- | --- |
-| / | [app/page.tsx](../src/app/page.tsx) | Basic public home links |
-| /register, /login | [register](../src/app/register/page.tsx), [login](../src/app/login/page.tsx) | POST registration and Neon email auth |
-| /dashboard, /pending, /access-denied | [dashboard](../src/app/dashboard/page.tsx), [pending](../src/app/pending/page.tsx), [access denied](../src/app/access-denied/page.tsx) | Server access routing and status |
-| /team, /team/settings | [team-summary.tsx](../src/components/team-summary.tsx) | Team details, logo/payment upload |
-| /team/roster | [team-roster.tsx](../src/components/team-roster.tsx) | Constant and variable rosters |
-| /admin, /admin/teams | [admin index](../src/app/admin/page.tsx), [admin teams](../src/app/admin/teams/page.tsx) | Team list, creation, pending payment review |
-| /admin/teams/{id} | [admin-team.tsx](../src/components/admin-team.tsx) and shared TeamRoster | Review, edit, archive, roster/member corrections |
-| /admin/rounds | [rounds/page.tsx](../src/app/admin/rounds/page.tsx) | Create/edit/remove rounds and activate/deactivate |
-| /admin/attendance | [attendance/page.tsx](../src/app/admin/attendance/page.tsx) | Day roster, marks, CSV |
-| /admin/judges | [judges/page.tsx](../src/app/admin/judges/page.tsx) | Judge provisioning/revocation, full assignment mapping |
-| /judge | [judge-dashboard.tsx](../src/components/judge-dashboard.tsx) | Active round and assigned teams |
-| /judge/teams/{id} | [score-editor.tsx](../src/components/score-editor.tsx) | Current criteria, saved scores, submit/edit |
-| /leaderboard, /admin/leaderboard | [leaderboard.tsx](../src/components/leaderboard.tsx) | Public/private board and admin toggle |
+| Page                                 | Main implementation                                                                                                                    | Data/operations                                        |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| /                                    | [app/page.tsx](../src/app/page.tsx)                                                                                                    | Basic public home links                                |
+| /register, /login                    | [register](../src/app/register/page.tsx), [login](../src/app/login/page.tsx)                                                           | POST registration and Neon email auth                  |
+| /dashboard, /pending, /access-denied | [dashboard](../src/app/dashboard/page.tsx), [pending](../src/app/pending/page.tsx), [access denied](../src/app/access-denied/page.tsx) | Server access routing and status                       |
+| /team, /team/settings                | [team-summary.tsx](../src/components/team-summary.tsx)                                                                                 | Team details, logo/payment upload                      |
+| /team/roster                         | [team-roster.tsx](../src/components/team-roster.tsx)                                                                                   | Constant and variable rosters                          |
+| /admin, /admin/teams                 | [admin index](../src/app/admin/page.tsx), [admin teams](../src/app/admin/teams/page.tsx)                                               | Team list, creation, pending payment review            |
+| /admin/teams/{id}                    | [admin-team.tsx](../src/components/admin-team.tsx) and shared TeamRoster                                                               | Review, edit, archive, roster/member corrections       |
+| /admin/rounds                        | [rounds/page.tsx](../src/app/admin/rounds/page.tsx)                                                                                    | Create/edit/remove rounds and activate/deactivate      |
+| /admin/attendance                    | [attendance/page.tsx](../src/app/admin/attendance/page.tsx)                                                                            | Day roster, marks, CSV                                 |
+| /admin/judges                        | [judges/page.tsx](../src/app/admin/judges/page.tsx)                                                                                    | Judge provisioning/revocation, full assignment mapping |
+| /judge                               | [judge-dashboard.tsx](../src/components/judge-dashboard.tsx)                                                                           | Active round and assigned teams                        |
+| /judge/teams/{id}                    | [score-editor.tsx](../src/components/score-editor.tsx)                                                                                 | Current criteria, saved scores, submit/edit            |
+| /leaderboard, /admin/leaderboard     | [leaderboard.tsx](../src/components/leaderboard.tsx)                                                                                   | Public/private board and admin toggle                  |
 
 The protected admin, team, judge and pending layouts call `requireDashboardPage`, so nested routes receive consistent authorization. Use server layouts for coarse access and let resource APIs enforce domain rules. The current styling lives in [globals.css](../src/app/globals.css), with reusable responsive table, button and feedback classes.
 
@@ -40,11 +40,14 @@ import { api, jsonRequest } from "@/lib/api-client";
 
 export async function addDayOneMember(name: string): Promise<DayRoster> {
   const team = await api<TeamDetail>("/api/teams/me");
-  return api<DayRoster>("/api/teams/me/roster/variable", jsonRequest("POST", {
-    day: 1,
-    member: { name },
-    version: team.version,
-  }));
+  return api<DayRoster>(
+    "/api/teams/me/roster/variable",
+    jsonRequest("POST", {
+      day: 1,
+      member: { name },
+      version: team.version,
+    }),
+  );
 }
 ```
 
@@ -54,13 +57,13 @@ A JSON response's version should replace obsolete local values, or trigger re-fe
 
 [api-state.tsx](../src/components/api-state.tsx) supplies the existing primitives:
 
-| Utility/component | Behavior |
-| --- | --- |
-| `useApi<T>(path or null)` | Fetches on path/revision change, aborts stale requests on cleanup, returns data, error, loading, refresh. null disables the request. |
+| Utility/component         | Behavior                                                                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useApi<T>(path or null)` | Fetches on path/revision change, aborts stale requests on cleanup, returns data, error, loading, refresh. null disables the request.                           |
 | `useMutation(onSuccess?)` | Exposes pending, error, saved and async run(task). A ref blocks duplicate submission, and success callback can refresh affected data. run resolves to boolean. |
-| `FetchState` | Loading status, error and Retry button. Pass loading/error/onRetry plus result content. |
-| `ErrorNotice` | Alert message, field error list and a Sign in again link on 401. |
-| `Feedback` | ErrorNotice plus Saved status. |
+| `FetchState`              | Loading status, error and Retry button. Pass loading/error/onRetry plus result content.                                                                        |
+| `ErrorNotice`             | Alert message, field error list and a Sign in again link on 401.                                                                                               |
+| `Feedback`                | ErrorNotice plus Saved status.                                                                                                                                 |
 
 Example reusable client screen:
 
@@ -68,30 +71,57 @@ Example reusable client screen:
 "use client";
 
 import type { TeamDetail } from "@/contracts/models";
-import { Feedback, FetchState, useApi, useMutation } from "@/components/api-state";
+import {
+  Feedback,
+  FetchState,
+  useApi,
+  useMutation,
+} from "@/components/api-state";
 import { api, jsonRequest } from "@/lib/api-client";
 
 export function AddMemberForm() {
   const source = useApi<TeamDetail>("/api/teams/me");
   const mutation = useMutation(source.refresh);
 
-  return <FetchState {...source} onRetry={source.refresh}>
-    {source.data && <form onSubmit={async (event) => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      const name = String(new FormData(form).get("name") ?? "");
-      const team = source.data!;
-      if (await mutation.run(() => api("/api/teams/me/roster/variable",
-        jsonRequest("POST", { day: 1, member: { name }, version: team.version })))) {
-        form.reset();
-      }
-    }}>
-      <label>Day 1 variable member <input name="name" required maxLength={120} /></label>
-      <button disabled={mutation.pending || source.loading}>Add member</button>
-      <Feedback {...mutation} />
-      <button type="button" onClick={source.refresh}>Reload roster</button>
-    </form>}
-  </FetchState>;
+  return (
+    <FetchState {...source} onRetry={source.refresh}>
+      {source.data && (
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const name = String(new FormData(form).get("name") ?? "");
+            const team = source.data!;
+            if (
+              await mutation.run(() =>
+                api(
+                  "/api/teams/me/roster/variable",
+                  jsonRequest("POST", {
+                    day: 1,
+                    member: { name },
+                    version: team.version,
+                  }),
+                ),
+              )
+            ) {
+              form.reset();
+            }
+          }}
+        >
+          <label>
+            Day 1 variable member <input name="name" required maxLength={120} />
+          </label>
+          <button disabled={mutation.pending || source.loading}>
+            Add member
+          </button>
+          <Feedback {...mutation} />
+          <button type="button" onClick={source.refresh}>
+            Reload roster
+          </button>
+        </form>
+      )}
+    </FetchState>
+  );
 }
 ```
 

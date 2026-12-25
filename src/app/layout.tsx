@@ -5,6 +5,11 @@ import "./globals.css";
 export const metadata: Metadata = { title: "Club Wars 2027" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
-  return <html lang="en"><body><main>{children}</main></body></html>;
+  return (
+    <html lang="en">
+      <body>
+        <main>{children}</main>
+      </body>
+    </html>
+  );
 }
-
