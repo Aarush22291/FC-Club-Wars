@@ -45,6 +45,10 @@ function authHandler(method: Method) {
         });
       response.headers.set("Cache-Control", "no-store");
       response.headers.set("X-Content-Type-Options", "nosniff");
+      // Browser authentication uses the HTTP-only session cookie.
+      response.headers.delete("set-auth-jwt");
+      response.headers.delete("set-auth-token");
+      response.headers.delete("x-neon-ret-request-id");
       return response;
     } catch (error) {
       return errorResponse(error);

@@ -5,7 +5,11 @@ import sharp from "sharp";
 import { ApiError } from "../src/server/http/errors";
 import { csvCell, attendanceCsv } from "../src/server/services/csv";
 import { rankTeams, validateScores } from "../src/server/services/scoring";
-import { sanitizeImage, maxImageBytes } from "../src/server/storage/images";
+import {
+  readImageUpload,
+  sanitizeImage,
+  maxImageBytes,
+} from "../src/server/storage/images";
 
 test("scoring validates every criterion and exact hundredths", () => {
   const criteria = [
@@ -18,8 +22,8 @@ test("scoring validates every criterion and exact hundredths", () => {
       { criterionId: "b", score: 17 },
     ]),
     [
-      { criterionId: "a", scoreHundredths: 825 },
-      { criterionId: "b", scoreHundredths: 1700 },
+      { criterionId: "a", scoreHundredths: 825, maxScoreHundredths: 1000 },
+      { criterionId: "b", scoreHundredths: 1700, maxScoreHundredths: 2000 },
     ],
   );
   const invalid = [
@@ -126,6 +130,37 @@ test("image uploads decode and re-encode only supported actual content", async (
     .toBuffer();
   const safe = await sanitizeImage(png, "image/png", true);
   assert.equal((await sharp(safe).metadata()).format, "webp");
+  const jpeg = await sharp(png)
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+  assert.ok((await sharp(jpeg).metadata()).exif);
+  const normalizedJpeg = await sanitizeImage(jpeg, "image/jpeg", true);
+  assert.equal((await sharp(normalizedJpeg).metadata()).exif, undefined);
+  assert.equal(
+    (await sharp(await sanitizeImage(safe, "image/webp", true)).metadata())
+      .format,
+    "webp",
+  );
+  const form = new FormData();
+  form.append(
+    "file",
+    new File([new Uint8Array(png)], "synthetic.png", { type: "image/png" }),
+  );
+  const request = new Request("http://localhost", {
+    method: "POST",
+    body: form,
+  });
+  request.headers.set(
+    "Content-Type",
+    request.headers
+      .get("Content-Type")!
+      .replace("multipart/form-data", "Multipart/Form-Data"),
+  );
+  assert.equal(
+    (await sharp(await readImageUpload(request, true)).metadata()).format,
+    "webp",
+  );
   await assert.rejects(
     sanitizeImage(png, "image/jpeg", false),
     (error) => error instanceof ApiError && error.status === 415,

@@ -29,9 +29,19 @@ async function main() {
   }
 
   const url = new URL("/api/leaderboard", process.env.APP_ORIGIN);
-  const initial = await fetch(url, { cache: "no-store" });
+  const initial = await fetch(url, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!initial.ok)
+    throw new Error(
+      `Initial leaderboard request returned HTTP ${initial.status}.`,
+    );
   const initialBody = await initial.json();
-  if (!initial.ok || initialBody.data?.public !== true)
+  if (
+    initialBody.data?.public !== true ||
+    !Array.isArray(initialBody.data?.entries)
+  )
     throw new Error(
       "Publish the synthetic staging leaderboard before the load rehearsal.",
     );
@@ -89,9 +99,14 @@ async function main() {
   if (errors) process.exitCode = 1;
 }
 
-main().catch(() => {
+main().catch((error: unknown) => {
   console.error(
     "Load rehearsal could not run. Verify the approved test environment, published synthetic leaderboard and agreed load settings.",
+    error instanceof Error && error.constructor === Error && !error.cause
+      ? error.message
+      : error instanceof Error
+        ? error.name
+        : "Unknown failure",
   );
   process.exitCode = 1;
 });

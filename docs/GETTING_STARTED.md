@@ -2,10 +2,10 @@
 
 ## Prerequisites
 
-- Node.js 22 or later (CI uses Node 24), pnpm 12.4.2.
+- Node.js 22 or later (CI uses Node 24), pnpm 12.30.1.
 - Doppler CLI, permission to the development config, and a Neon development environment if using live dependencies.
 - PostgreSQL 16 or compatible, psql, OpenSSL and local socket access for isolated integration tests.
-- Google Chrome for the optional browser smoke.
+- Playwright Chromium for the optional browser tests (`pnpm exec playwright install chromium`), or an installed Chrome selected with `PLAYWRIGHT_CHANNEL=chrome`.
 
 From the project root:
 
@@ -61,7 +61,7 @@ For a separate environment, create or select the appropriate Doppler config, obt
 
 ## Database and sample accounts
 
-The shared development branch previously had migrations 0000–0002 applied. Migrations 0003–0004 and updated runtime grants are checked in for review and need to be applied before release preflight. For a fresh approved development branch, review schema changes and apply them with the direct URL from that branch's Doppler config.
+The shared development branch previously had migrations 0000–0002 applied. Migrations 0003–0006 and updated runtime grants are checked in for review and need to be applied before release preflight. For a fresh approved development branch, review schema changes and apply them with the direct URL from that branch's Doppler config.
 
 ```sh
 doppler run -- pnpm db:migrate
@@ -101,6 +101,8 @@ The start command requires a config whose browser origin uses HTTPS. Use a suita
 pnpm lint
 pnpm typecheck
 pnpm test
+pnpm db:check
+pnpm audit --audit-level high
 pnpm build
 ```
 
@@ -115,7 +117,7 @@ pnpm build
 pnpm test:integration
 ```
 
-Set `TEST_BROWSER=1` when running `pnpm test:integration` to exercise the optional Chrome regressions with a temporary loopback HTTPS ingress. Google Chrome is required for this option.
+Set `TEST_BROWSER=1` when running `pnpm test:integration` to exercise optional browser regressions with a temporary loopback HTTPS ingress. By default Playwright uses its installed Chromium; select system Chrome with `PLAYWRIGHT_CHANNEL=chrome`.
 
 The integration harness creates its own disposable database and runtime LOGIN role using the configured local database owner, runs migrations and the seed, then drops only its generated resources. Repeated runs can use the same configured base database. The seed itself requires a loopback database, populates synthetic staff and pending/approved/rejected representative records and leaves the event empty. On a separate clean local DB, `pnpm db:seed --event` optionally inserts two illustrative inactive rounds, four shared members and one variable per day, and an assignment.
 
@@ -127,10 +129,10 @@ With the development app already running at the configured local origin:
 
 ```sh
 doppler run -- pnpm smoke:neon
-SMOKE_BROWSER=1 doppler run -- pnpm smoke:neon
+doppler run -- pnpm smoke:ui
 ```
 
-The smoke deliberately creates synthetic provider identities, teams, round, evaluations and objects on `development`. It finishes with its round inactive and the leaderboard private. Use it on an agreed disposable development event, never an ongoing event. The browser option tests mobile interaction and visibility refresh with real Chrome.
+The smoke deliberately creates synthetic provider identities, teams, round, evaluations and objects on `development`. It finishes with its round inactive and the leaderboard private. Use it on an agreed disposable development event, never an ongoing event. The browser option tests mobile interaction and visibility refresh in Chromium. It can also be enabled with `SMOKE_BROWSER=1` and `smoke:neon`. The optional event seed refuses to overwrite an edited fixture roster; use a fresh isolated database when prototyping.
 
 ## Troubleshooting
 

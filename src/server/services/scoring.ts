@@ -35,7 +35,11 @@ export function validateScores(
       );
     }
     received.add(criterionId);
-    return { criterionId, scoreHundredths: hundredths };
+    return {
+      criterionId,
+      scoreHundredths: hundredths,
+      maxScoreHundredths: max,
+    };
   });
 }
 
@@ -98,7 +102,8 @@ export function rankTeams(
     })
     .sort(
       (a, b) =>
-        compare(b.fraction, a.fraction) || a.team.id.localeCompare(b.team.id),
+        compare(b.fraction, a.fraction) ||
+        (a.team.id < b.team.id ? -1 : a.team.id > b.team.id ? 1 : 0),
     );
 
   let rank = 0;

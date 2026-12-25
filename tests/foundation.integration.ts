@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:https";
 import {
   createServer as createObjectServer,
   request as httpRequest,
 } from "node:http";
-import { createServer as createPortServer, type AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -62,31 +63,41 @@ test(
     const directory = mkdtempSync(join(tmpdir(), "club-wars-auth-test-"));
     const certificate = join(directory, "cert.pem");
     const key = join(directory, "key.pem");
-    execFileSync(
-      "openssl",
-      [
-        "req",
-        "-x509",
-        "-newkey",
-        "rsa:2048",
-        "-nodes",
-        "-keyout",
-        key,
-        "-out",
-        certificate,
-        "-days",
-        "1",
-        "-subj",
-        "/CN=localhost",
-        "-addext",
-        "subjectAltName=IP:127.0.0.1",
-      ],
-      { stdio: "ignore" },
-    );
+    try {
+      execFileSync(
+        "openssl",
+        [
+          "req",
+          "-x509",
+          "-newkey",
+          "rsa:2048",
+          "-nodes",
+          "-keyout",
+          key,
+          "-out",
+          certificate,
+          "-days",
+          "1",
+          "-subj",
+          "/CN=localhost",
+          "-addext",
+          "subjectAltName=IP:127.0.0.1",
+        ],
+        { stdio: "pipe" },
+      );
+    } catch {
+      rmSync(directory, { recursive: true, force: true });
+      await pool.end();
+      await ownerPool.end();
+      throw new Error(
+        "OpenSSL with -addext support is required for the isolated HTTPS fixture.",
+      );
+    }
 
     // Only the identity provider is stubbed. The production Next route, provider SDK, and DB are real.
     let signupRequests = 0;
     let authProxyRequests = 0;
+    let sessionRequests = 0;
     const provider = createServer(
       { key: readFileSync(key), cert: readFileSync(certificate) },
       async (request, response) => {
@@ -117,7 +128,12 @@ test(
         ) {
           authProxyRequests++;
           response
-            .writeHead(200, { "Content-Type": "application/json" })
+            .writeHead(200, {
+              "Content-Type": "application/json",
+              "set-auth-jwt": "synthetic-jwt",
+              "set-auth-token": "synthetic-token",
+              "x-neon-ret-request-id": "fixture-request",
+            })
             .end(JSON.stringify({ success: true }));
           return;
         }
@@ -130,9 +146,16 @@ test(
             .end(JSON.stringify({ message: "Unexpected auth request" }));
           return;
         }
+        sessionRequests++;
         const id = request.headers.cookie?.match(
           /(?:^|;\s*)__Secure-neon-auth\.session_token=([^;]+)/,
         )?.[1];
+        if (id === "fixture-provider-outage") {
+          response
+            .writeHead(503, { "Content-Type": "application/json" })
+            .end(JSON.stringify({ message: "Synthetic provider outage" }));
+          return;
+        }
         const result =
           id && fixtureIds.has(id)
             ? {
@@ -181,6 +204,7 @@ test(
     });
     let app: ReturnType<typeof spawn> | undefined;
     let browserProxy: ReturnType<typeof createServer> | undefined;
+    let appLogs = "";
     try {
       await ownerPool.query(`create database "${databaseName}"`);
       databaseCreated = true;
@@ -256,49 +280,37 @@ test(
         objectServer.listen(0, "127.0.0.1", resolve),
       );
       const objectPort = (objectServer.address() as AddressInfo).port;
-      const portProbe = createPortServer();
+      let baseUrl = "";
+      // The OS chooses ports for both listeners; no probe-and-release race.
+      browserProxy = createServer(
+        { key: readFileSync(key), cert: readFileSync(certificate) },
+        (incoming, outgoing) => {
+          if (!baseUrl) {
+            outgoing.writeHead(503).end();
+            return;
+          }
+          const upstream = httpRequest(
+            `${baseUrl}${incoming.url}`,
+            {
+              method: incoming.method,
+              headers: { ...incoming.headers, "x-forwarded-proto": "https" },
+            },
+            (response) => {
+              outgoing.writeHead(response.statusCode ?? 502, response.headers);
+              response.pipe(outgoing);
+            },
+          );
+          upstream.on("error", () => {
+            if (!outgoing.headersSent) outgoing.writeHead(502);
+            outgoing.end();
+          });
+          incoming.pipe(upstream);
+        },
+      );
       await new Promise<void>((resolve) =>
-        portProbe.listen(0, "127.0.0.1", resolve),
+        browserProxy!.listen(0, "127.0.0.1", resolve),
       );
-      const port = (portProbe.address() as AddressInfo).port;
-      await new Promise<void>((resolve, reject) =>
-        portProbe.close((error) => (error ? reject(error) : resolve())),
-      );
-
-      const baseUrl = `http://127.0.0.1:${port}`;
-      let appOrigin = `https://127.0.0.1:${port}`;
-      if (process.env.TEST_BROWSER === "1") {
-        // A loopback TLS ingress lets Chrome exercise actual secure cookies and
-        // real Origin headers against the built production server.
-        browserProxy = createServer(
-          { key: readFileSync(key), cert: readFileSync(certificate) },
-          (incoming, outgoing) => {
-            const upstream = httpRequest(
-              `${baseUrl}${incoming.url}`,
-              {
-                method: incoming.method,
-                headers: { ...incoming.headers, "x-forwarded-proto": "https" },
-              },
-              (response) => {
-                outgoing.writeHead(
-                  response.statusCode ?? 502,
-                  response.headers,
-                );
-                response.pipe(outgoing);
-              },
-            );
-            upstream.on("error", () => {
-              if (!outgoing.headersSent) outgoing.writeHead(502);
-              outgoing.end();
-            });
-            incoming.pipe(upstream);
-          },
-        );
-        await new Promise<void>((resolve) =>
-          browserProxy!.listen(0, "127.0.0.1", resolve),
-        );
-        appOrigin = `https://127.0.0.1:${(browserProxy.address() as AddressInfo).port}`;
-      }
+      const appOrigin = `https://127.0.0.1:${(browserProxy.address() as AddressInfo).port}`;
       app = spawn(
         process.execPath,
         [
@@ -307,7 +319,7 @@ test(
           "--hostname",
           "127.0.0.1",
           "--port",
-          String(port),
+          "0",
         ],
         {
           env: {
@@ -325,17 +337,25 @@ test(
             STORAGE_BUCKET: "fixture-private",
             REGISTRATION_CLIENT_IP_HEADER: "x-test-ingress-ip",
           },
-          stdio: "ignore",
+          stdio: ["ignore", "pipe", "pipe"],
         },
       );
+      const capture = (chunk: Buffer) => {
+        appLogs = (appLogs + chunk.toString()).slice(-12_000);
+        const address = appLogs.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+        if (!baseUrl && address) baseUrl = address;
+      };
+      app.stdout?.on("data", capture);
+      app.stderr?.on("data", capture);
 
       for (let attempt = 0; attempt < 60; attempt++) {
         if (app.exitCode !== null)
           throw new Error("Next.js exited before starting.");
         if (
-          await fetch(baseUrl)
+          baseUrl &&
+          (await fetch(baseUrl, { signal: AbortSignal.timeout(1_000) })
             .then((result) => result.ok)
-            .catch(() => false)
+            .catch(() => false))
         )
           break;
         if (attempt === 59) throw new Error("Next.js did not start.");
@@ -350,6 +370,28 @@ test(
             : {},
         });
 
+      const beforeMissing = sessionRequests;
+      const home = await request("/", "fixture-rep-approved");
+      assert.equal(home.status, 200);
+      assert.match(await home.text(), /Open dashboard/);
+      assert.equal(
+        sessionRequests,
+        beforeMissing,
+        "Landing navigation must not depend on upstream availability.",
+      );
+      const missing = await request("/api/me");
+      assert.equal(missing.status, 401);
+      assert.equal(
+        sessionRequests,
+        beforeMissing,
+        "Missing session cookie must avoid upstream lookup.",
+      );
+      const upstreamFailure = await request(
+        "/api/me",
+        "fixture-provider-outage",
+      );
+      assert.equal(upstreamFailure.status, 500);
+      assert.equal((await upstreamFailure.json()).error.code, "INTERNAL_ERROR");
       for (const id of [undefined, "expired-fixture-session"]) {
         const result = await request("/api/me", id);
         assert.equal(result.status, 401);
@@ -408,15 +450,17 @@ test(
       );
       assert.equal((await authPost("admin/create-user", {})).status, 404);
       assert.equal(signupRequests, 0);
-      assert.equal(
-        (
-          await authPost("sign-in/email", {
-            email: "demo@example.invalid",
-            password: "fixture-password",
-          })
-        ).status,
-        200,
-      );
+      const signedIn = await authPost("sign-in/email", {
+        email: "demo@example.invalid",
+        password: "fixture-password",
+      });
+      assert.equal(signedIn.status, 200);
+      for (const header of [
+        "set-auth-jwt",
+        "set-auth-token",
+        "x-neon-ret-request-id",
+      ])
+        assert.equal(signedIn.headers.get(header), null);
       assert.equal(authProxyRequests, 1);
       assert.equal(
         (await authPost("sign-in/email", { padding: "x".repeat(65_536) }))
@@ -539,17 +583,51 @@ test(
         );
       }
       await exerciseEventRoutes(baseUrl, appOrigin, objects, pool);
+    } catch (error) {
+      console.error("Isolated Next.js logs on failure:\n" + appLogs);
+      throw error;
     } finally {
-      app?.kill();
-      browserProxy?.close();
-      provider.close();
-      objectServer.close();
-      await pool.end();
-      if (databaseCreated)
-        await ownerPool.query(`drop database "${databaseName}" with (force)`);
-      if (roleCreated) await ownerPool.query(`drop role "${runtimeRole}"`);
-      await ownerPool.end();
-      rmSync(directory, { recursive: true, force: true });
+      if (app && app.exitCode === null && app.signalCode === null) {
+        const exited = once(app, "exit");
+        app.kill();
+        const timer = setTimeout(() => app?.kill("SIGKILL"), 5_000);
+        try {
+          await exited;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      for (const server of [browserProxy, provider, objectServer]) {
+        if (!server?.listening) continue;
+        const closed = once(server, "close");
+        server.close();
+        server.closeAllConnections();
+        await closed;
+      }
+      try {
+        await pool.end();
+        if (databaseCreated) {
+          // PostgreSQL may still be releasing the server's closed sockets.
+          // Avoid force-terminating connections while test cleanup is in progress.
+          for (let attempt = 0; ; attempt++) {
+            try {
+              await ownerPool.query(`drop database "${databaseName}"`);
+              break;
+            } catch (error) {
+              if (
+                (error as { code?: string }).code !== "55006" ||
+                attempt === 9
+              )
+                throw error;
+              await delay(100);
+            }
+          }
+        }
+        if (roleCreated) await ownerPool.query(`drop role "${runtimeRole}"`);
+      } finally {
+        await ownerPool.end();
+        rmSync(directory, { recursive: true, force: true });
+      }
     }
   },
 );

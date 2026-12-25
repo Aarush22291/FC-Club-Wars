@@ -56,11 +56,11 @@ Managed `neon_auth."user"` is queried by authorized provisioning/listing for `id
 | `criteria`          | `id` UUID PK, `round_id` FK rounds restrict, `name` text, `max_score_hundredths` positive integer, `order` integer; unique (round_id,id), unique (round_id,order).                                                                                                                                                      |
 | `judge_assignments` | `team_id` UUID PK/FK teams restrict, `judge_id` text FK app_users restrict, nullable `assigned_by` FK app_users, `assigned_at` default now, index judge_id. Each team has at most one assigned judge.                                                                                                                   |
 | `evaluations`       | `id` UUID PK, `judge_id` FK app_users restrict, `team_id` FK teams restrict, `round_id` FK rounds restrict, `version` default 1, `submitted_at`, `updated_at` default now; unique (judge_id,team_id,round_id), unique (round_id,id), index (round_id,team_id).                                                          |
-| `criterion_scores`  | `evaluation_id`, `criterion_id`, `round_id` UUID, `score_hundredths` nonnegative integer; PK (evaluation_id,criterion_id); composite FKs (round_id,evaluation_id) and (round_id,criterion_id) restrict mismatched rounds.                                                                                               |
+| `criterion_scores`  | `evaluation_id`, `criterion_id`, `round_id` UUID, `score_hundredths` nonnegative integer, `max_score_hundredths` integer; PK (evaluation_id,criterion_id); composite FKs (round_id,evaluation_id) and (round_id,criterion_id,max_score_hundredths) enforce same-round identity and matching maximum.                    |
 
 ## Integrity and concurrency
 
-Database constraints backstop unique club/rep registration, correct day values, cross-team membership, one active round, unique assignments and criterion-round references. Some rules necessarily span multiple rows and are enforced by services in transactions, including four constants, four variable members/day, case-insensitive member matching, attendance immutability, approved team eligibility, every criterion exactly once and score maximums. Read [business logic](BUSINESS_LOGIC.md) before modifying these tables directly.
+Database constraints backstop unique club/rep registration, correct day values, cross-team membership, one active round, unique assignments and criterion-round references. Some rules necessarily span multiple rows and are enforced by services in transactions, including four constants, four variable members/day, attendance immutability, approved team eligibility, and submission of every criterion exactly once. Case-insensitive member matching and score maximums also have database constraints. Read [business logic](BUSINESS_LOGIC.md) before modifying these tables directly.
 
 [access.ts](../src/server/services/access.ts) defines the transaction type and helpers.
 
@@ -72,15 +72,25 @@ Database constraints backstop unique club/rep registration, correct day values, 
 
 For example, roster capacity must be checked inside the same team-locked transaction as the insert; separate count and insert requests would race. Preserve lock order and use the shared transaction when calling helpers.
 
+## Additional integrity constraints
+
+Migrations 0005–0006 add database enforcement for existing service rules. All versioned records require version at least one; round and criterion orders must be positive; criterion names are case-insensitively unique within a round; and only one pending or verified payment may exist per team. Rejected evidence remains historical. Indexes support evaluation lookups by team and account/team status filters.
+
+Each criterion score stores the authoritative `max_score_hundredths` alongside the score. The composite foreign key `(round_id, criterion_id, max_score_hundredths)` references the criterion identity and maximum, and a check requires the score to be within that maximum. The migration populates the new column from existing criterion rows before enforcing the constraints. Maxima cannot be altered while scores reference them. This preserves the existing freeze-after-scoring policy, including concurrent direct database writes.
+
+`teams.public_changed_at` is maintained by the `teams_public_timestamp` trigger only when a club name, logo, approval or archival field changes. The leaderboard includes this timestamp only for eligible teams. Private roster, attendance and payment writes still update `teams.updated_at` and the team version independently.
+
 ## Migrations
 
-| Existing migration                                                          | Scope                                                                                      |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| [0000_silly_bastion.sql](../drizzle/0000_silly_bastion.sql)                 | App roles and teams foundation                                                             |
-| [0001_registration_teams.sql](../drizzle/0001_registration_teams.sql)       | Registration, members, roster, payments and related team state                             |
-| [0002_event_operations.sql](../drizzle/0002_event_operations.sql)           | Attendance, event settings, rounds, assignments and scores                                 |
-| [0003_certain_captain_stacy.sql](../drizzle/0003_certain_captain_stacy.sql) | Add updated_at indexes on teams, rounds and evaluations for leaderboard metadata           |
-| [0004_smiling_random.sql](../drizzle/0004_smiling_random.sql)               | Account insert RLS, same-team member-name unique index and expired-rate-limit window index |
+| Existing migration                                                                      | Scope                                                                                                                     |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [0000_silly_bastion.sql](../drizzle/0000_silly_bastion.sql)                             | App roles and teams foundation                                                                                            |
+| [0001_registration_teams.sql](../drizzle/0001_registration_teams.sql)                   | Registration, members, roster, payments and related team state                                                            |
+| [0002_event_operations.sql](../drizzle/0002_event_operations.sql)                       | Attendance, event settings, rounds, assignments and scores                                                                |
+| [0003_certain_captain_stacy.sql](../drizzle/0003_certain_captain_stacy.sql)             | Add updated_at indexes on teams, rounds and evaluations for leaderboard metadata                                          |
+| [0004_smiling_random.sql](../drizzle/0004_smiling_random.sql)                           | Account insert RLS, same-team member-name unique index and expired-rate-limit window index                                |
+| [0005_review_constraints.sql](../drizzle/0005_review_constraints.sql)                   | Positive versions/orders, current payment and criterion-name uniqueness, score maximum backfill/FK and supporting indexes |
+| [0006_leaderboard_public_metadata.sql](../drizzle/0006_leaderboard_public_metadata.sql) | Public-field timestamp and update trigger for team leaderboard metadata                                                   |
 
 Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/) and applied records in `drizzle.__drizzle_migrations`. Migration 0002 inserts the initial private event settings row. Migration files already applied to an environment are immutable history. The [release check](../scripts/release-check.ts) verifies exact SQL hashes and journal ordering.
 
@@ -93,11 +103,11 @@ Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/)
 5. Apply first to a fresh disposable local database using the direct URL, run seed and integration checks, then apply to the approved development or staging branch using `doppler run -- pnpm db:migrate`.
 6. Review grants for new tables and run preflight on the chosen inactive event environment. Include the schema/change history with the application release.
 
-Neon branch resources require their own connection settings and Auth configuration. Consult [Neon branching](https://neon.com/docs/introduction/branching) and [Neon Auth](https://neon.com/docs/auth/quick-start/nextjs-api-only). The shared development branch previously had the first three migrations. Migrations 0003–0004 and updated grants require schema-owner review and application before release preflight. The default main branch was reserved for approved release in the `club-wars-implementation-plan/phases/P05_P06_INTEGRATION_RELEASE_HANDOFF.md`.
+Neon branch resources require their own connection settings and Auth configuration. Consult [Neon branching](https://neon.com/docs/introduction/branching) and [Neon Auth](https://neon.com/docs/auth/quick-start/nextjs-api-only). The shared development branch previously had the first three migrations. Migrations 0003–0006 and updated grants require schema-owner review and application before release preflight. The default main branch was reserved for approved release in the `club-wars-implementation-plan/phases/P05_P06_INTEGRATION_RELEASE_HANDOFF.md`.
 
 ## Runtime database role
 
-[scripts/grant-runtime-role.sql](../scripts/grant-runtime-role.sql) is run by an authorized migration owner after creating a separate LOGIN role without schema owner or neon_superuser membership. It grants only the operations needed on application tables and selects on three managed identity columns. It denies runtime schema creation, role updates, direct administrative account insertion and deletion/truncation of retained records. App account insertion is column-scoped and row-level security permits only active REP/JUDGE inserts for non-owner runtime roles. Rate-limit deletion is explicitly permitted for expired bucket cleanup. Reapply the grant script after migration 0004, before enabling the new runtime code. Review existing same-team case-insensitive duplicate names before creating the new unique index. For example, once the authorized role and a direct connection are supplied to psql:
+[scripts/grant-runtime-role.sql](../scripts/grant-runtime-role.sql) is run by an authorized migration owner after creating a separate LOGIN role without schema owner or neon_superuser membership. It grants only the operations needed on application tables and selects on three managed identity columns. It denies runtime schema creation, role updates, direct administrative account insertion and deletion/truncation of retained records. App account insertion is column-scoped and row-level security permits only active REP/JUDGE inserts for non-owner runtime roles. Rate-limit deletion is explicitly permitted for expired bucket cleanup. Reapply the grant script after migration 0004, before enabling the new runtime code. Before migrating existing data through 0005, review duplicate member/criterion names, multiple current payments, nonpositive versions/orders and scores exceeding maxima. The migration fails transactionally if existing data violates the invariants. Coordinate deployment of the new scoring code with 0005 because writes require the new maximum column. For example, once the authorized role and a direct connection are supplied to psql:
 
 ```sh
 psql --set=runtime_role=club_wars_runtime --file=scripts/grant-runtime-role.sql

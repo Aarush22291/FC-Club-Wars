@@ -1,6 +1,6 @@
 # Deployment and environments
 
-The development environment has been provisioned and exercised with Neon Auth, PostgreSQL, restricted runtime credentials, private object storage and Doppler. The GitHub repository is 7Biscuits/FC-Club-Wars with main as the default branch. A production host, staging deployment and hosted CI results remain pending. This guide describes the existing scripts and a **proposed Vercel deployment path**.
+The development environment has been provisioned and exercised with Neon Auth, PostgreSQL, restricted runtime credentials, private object storage and Doppler. The GitHub repository is founder-srm/FC-Club-Wars (transferred from 7Biscuits) with main as the default branch. Hosted GitHub Actions checks have passed for the high- and medium-severity remediations. A production host and staging deployment remain pending. This guide describes the existing scripts and a **proposed Vercel deployment path**.
 
 ## Environment isolation
 
@@ -38,7 +38,7 @@ Vercel's default function payload ceiling is 4.5 MB. The app now enforces 4 MiB 
 
 ## CI/CD and migration process
 
-[backend-ci.yml](../.github/workflows/backend-ci.yml) is supplied for pushes and pull requests. It provisions Postgres 16, checks out source, uses pnpm/Node 24 and runs frozen install, lint, typecheck, unit tests, production build, local migration/seed and integration tests. It uses isolated test credentials and no live Doppler secrets. The integration harness creates a disposable database and restricted non-owner runtime role, applies migrations/grants, asserts the role cannot insert an administrator, exercises the routes, and removes only its generated resources.
+[backend-ci.yml](../.github/workflows/backend-ci.yml) is supplied for pushes and pull requests. It provisions PostgreSQL 16, uses commit-pinned actions and Node 24, grants read-only repository access, cancels superseded same-ref runs and limits jobs to 20 minutes. It runs frozen install, high-severity dependency audit, Drizzle migration consistency check, lint, typecheck, unit tests, production build, local migration/seed and integration tests. It uses isolated test credentials and no live Doppler secrets. The integration harness creates a disposable database and restricted non-owner runtime role, applies migrations/grants, asserts the role cannot insert an administrator, exercises the routes, and removes only its generated resources.
 
 This is a quality-check workflow. There is no automatic production migration or deployment job in the repository. Proposed release order:
 

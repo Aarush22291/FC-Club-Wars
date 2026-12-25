@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmation } from "@/components/confirmation";
+
 import { useState } from "react";
 import type { Round } from "@/contracts/models";
 import {
@@ -165,6 +167,7 @@ function RoundEditor({
   refresh: () => Promise<void>;
   loading: boolean;
 }) {
+  const confirm = useConfirmation();
   const activation = useMutation(refresh);
   const edit = useMutation(refresh);
   const remove = useMutation(refresh);
@@ -184,10 +187,11 @@ function RoundEditor({
         ))}
       </ul>
       <button
+        type="button"
         disabled={busy}
-        onClick={() => {
+        onClick={async () => {
           if (
-            window.confirm(
+            await confirm(
               round.isActive
                 ? "Deactivate this round?"
                 : "Switch the active round?",
@@ -271,9 +275,10 @@ function RoundEditor({
       </form>
       <Feedback {...edit} />
       <button
+        type="button"
         disabled={round.isActive || busy}
-        onClick={() => {
-          if (window.confirm("Remove this unscored round?"))
+        onClick={async () => {
+          if (await confirm("Remove this unscored round?"))
             void remove.run(() =>
               api(`/api/admin/rounds/${round.id}`, jsonRequest("DELETE")),
             );

@@ -8,7 +8,7 @@ Core workflows are implemented for development, including registrations and appr
 
 ## Quick start
 
-Use Node.js >=22 and pnpm 12.4.2. With authorized Doppler access to the development configuration:
+Use Node.js >=22 and pnpm 12.30.1. With authorized Doppler access to the development configuration:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -40,6 +40,8 @@ Open [http://localhost:3000](http://localhost:3000) and use /register or /login.
 pnpm lint
 pnpm typecheck
 pnpm test
+pnpm db:check
+pnpm audit --audit-level high
 pnpm build
 ```
 
@@ -47,7 +49,7 @@ With a loopback PostgreSQL connection set in `TEST_DATABASE_URL` whose owner can
 
 ```sh
 pnpm test:integration
-# Optional real browser regression
+# Optional browser regression (install Chromium or set PLAYWRIGHT_CHANNEL=chrome)
 TEST_BROWSER=1 pnpm test:integration
 ```
 

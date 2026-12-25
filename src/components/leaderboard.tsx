@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmation } from "@/components/confirmation";
+
 import { useEffect, useRef } from "react";
 import { ClubLogo } from "./club-logo";
 import type { LeaderboardEntry } from "@/contracts/models";
@@ -26,6 +28,7 @@ export function Leaderboard({
   admin?: boolean;
   initial?: Board;
 }) {
+  const confirm = useConfirmation();
   const source = useApi<Board>(
     "/api/leaderboard",
     isTransient,
@@ -63,7 +66,7 @@ export function Leaderboard({
     return (
       <>
         <p>Leaderboard not available.</p>
-        <button onClick={refresh} disabled={loading}>
+        <button type="button" onClick={refresh} disabled={loading}>
           Check availability
         </button>
       </>
@@ -88,10 +91,11 @@ export function Leaderboard({
             <section>
               <h2>Visibility: {source.data.public ? "Public" : "Private"}</h2>
               <button
+                type="button"
                 disabled={mutation.pending || stale || loading}
-                onClick={() => {
+                onClick={async () => {
                   if (
-                    window.confirm(
+                    await confirm(
                       source.data!.public
                         ? "Hide the public leaderboard?"
                         : "Publish the leaderboard?",
@@ -115,7 +119,10 @@ export function Leaderboard({
           <p>
             Updated:{" "}
             {source.data.updatedAt
-              ? new Date(source.data.updatedAt).toLocaleString()
+              ? new Date(source.data.updatedAt).toLocaleString("en-IN", {
+                  timeZone: "Asia/Kolkata",
+                  timeZoneName: "short",
+                })
               : "No updates yet"}
           </p>
           {source.data.entries.length === 0 ? (
@@ -123,11 +130,12 @@ export function Leaderboard({
           ) : (
             <div className="table-wrap">
               <table>
+                <caption>Current tournament standings</caption>
                 <thead>
                   <tr>
-                    <th>Rank</th>
-                    <th>Club</th>
-                    <th>Score / 1000</th>
+                    <th scope="col">Rank</th>
+                    <th scope="col">Club</th>
+                    <th scope="col">Score / 1000</th>
                   </tr>
                 </thead>
                 <tbody>

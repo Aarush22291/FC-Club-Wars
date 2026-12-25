@@ -5,7 +5,7 @@ import {
 } from "@/contracts/validation";
 import { jsonData } from "@/server/http/errors";
 import { protectedRoute } from "@/server/http/route";
-import { readJson, validate } from "@/server/http/validation";
+import { readJson, readQuery, validate } from "@/server/http/validation";
 import {
   archiveTeam,
   getTeamDetail,
@@ -40,7 +40,7 @@ export const DELETE = protectedRoute<Params>(
       validate(idSchema, params.teamId),
       validate(
         versionQuerySchema,
-        new URL(request.url).searchParams.get("version"),
+        readQuery(request, "version").get("version"),
       ),
     );
     return new Response(null, {

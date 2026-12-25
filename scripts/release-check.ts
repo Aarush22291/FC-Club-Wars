@@ -39,8 +39,10 @@ async function main() {
     "The Neon Auth endpoint must use HTTPS.",
   );
   check(
-    process.env.NEON_AUTH_COOKIE_SECRET!.length >= 32,
-    "The cookie secret is too short.",
+    process.env.NEON_AUTH_COOKIE_SECRET!.length >= 32 &&
+      !/\s/.test(process.env.NEON_AUTH_COOKIE_SECRET!) &&
+      new Set(process.env.NEON_AUTH_COOKIE_SECRET!).size >= 12,
+    "Use a randomly generated cookie secret of at least 32 non-whitespace characters.",
   );
   check(
     !migration.hostname.includes("-pooler"),

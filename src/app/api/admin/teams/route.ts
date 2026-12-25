@@ -12,7 +12,7 @@ export const GET = protectedRoute("ADMIN", async (request, _params, actor) => {
     z.enum(approvalStatuses).optional(),
     new URL(request.url).searchParams.get("approvalStatus") ?? undefined,
   );
-  const page = readListPage(request);
+  const page = readListPage(request, "approvalStatus");
   return jsonPage(await listTeams(actor, status, page), page);
 });
 export const POST = protectedRoute("ADMIN", async (request, _params, actor) => {

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import type { Evaluation, Round, TeamSummary } from "@/contracts/models";
 import { FetchState, useApi } from "./api-state";
+import { ClubLogo } from "./club-logo";
 type Team = Pick<TeamSummary, "id" | "name" | "logoUrl">;
 export type JudgeInitial = {
   round: Round | null;
@@ -32,26 +33,33 @@ export function JudgeDashboard({ initial }: { initial?: JudgeInitial }) {
         {source.data && !round && <p>No active round.</p>}
         {round && <h2>{round.name}</h2>}
         {source.data?.teams.length === 0 && <p>No assigned teams.</p>}
-        {source.data?.teams.map((team) => (
-          <p key={team.id}>
-            {round ? (
-              <Link href={`/judge/teams/${team.id}`}>{team.name}</Link>
-            ) : (
-              team.name
-            )}
-            {round && (
-              <>
-                {" "}
-                ·{" "}
-                {source.loading
-                  ? "Loading status…"
-                  : submitted.has(team.id)
-                    ? "Submitted"
-                    : "Not scored"}
-              </>
-            )}
-          </p>
-        ))}
+        {source.data && source.data.teams.length > 0 && (
+          <ul>
+            {source.data.teams.map((team) => (
+              <li key={team.id}>
+                {team.logoUrl && (
+                  <ClubLogo src={team.logoUrl} alt="" size={32} />
+                )}{" "}
+                {round ? (
+                  <Link href={`/judge/teams/${team.id}`}>{team.name}</Link>
+                ) : (
+                  team.name
+                )}
+                {round && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    {source.loading
+                      ? "Loading status…"
+                      : submitted.has(team.id)
+                        ? "Submitted"
+                        : "Not scored"}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </FetchState>
     </>
   );

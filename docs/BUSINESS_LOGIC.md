@@ -42,7 +42,7 @@ The current team detail response includes both days and lock flags. Each update 
 
 [src/server/storage/images.ts](../src/server/storage/images.ts) validates byte size, actual file signature, supported MIME, decoded pixel limit and single-frame metadata; it normalizes images to WebP, stripping incidental metadata. Logos resize to fit 1024×1024 without upscaling at quality 85; screenshots use lossless WebP when it fits, otherwise high-quality WebP and a bounded dimension fallback. Images and normalized output are capped at 4 MiB. Upload eligibility and rate limits are checked before decoding; writes still recheck in a transaction.
 
-[src/server/storage/objects.ts](../src/server/storage/objects.ts) uploads under random object keys and serves buffered authorized binary data through application endpoints. `uploadLogo` in [payments.ts](../src/server/services/payments.ts) stores the new object first, then updates the team reference under a transaction. It checks references before best-effort deletion of the previous or failed object. Failed cleanup logs a safe message and requires later reconciliation.
+[src/server/storage/objects.ts](../src/server/storage/objects.ts) uploads under random object keys and streams authorized binary data through application endpoints. `uploadLogo` in [payments.ts](../src/server/services/payments.ts) stores the new object first, then updates the team reference under a transaction. It checks references before best-effort deletion of the previous or failed object. Failed cleanup logs a safe message and requires later reconciliation.
 
 Payment workflow:
 
@@ -55,7 +55,7 @@ stateDiagram-v2
     REJECTED --> PENDING: rep uploads new evidence
 ```
 
-- `uploadPayment` checks the latest payment while holding the team lock. Pending or verified evidence cannot be overwritten; rejected evidence permits a new row. Each old screenshot is retained with its review data.
+- `uploadPayment` checks the latest payment while holding the team lock. Pending or verified evidence cannot be overwritten; rejected evidence permits a new row. Each old screenshot is retained with its review data. A partial unique index guarantees at most one pending or verified payment per team.
 - `reviewPayment` locks the team and payment, validates the payment version and current PENDING state, records VERIFIED or REJECTED, optional reason, reviewer and timestamp; it increments both payment and team versions.
 - `TeamSummary.paymentStatus` derives from latest payment ordered by creation time then ID. `TeamDetail.paymentReason` is exposed for the latest rejected payment.
 - `listPayments` excludes archived teams and lists the available history by status. `readEvidence` permits an admin to retrieve an existing payment by ID including retained archived history.
@@ -94,10 +94,10 @@ Revocation sets isActive=false. It preserves assignments/evaluations and prevent
 
 [evaluations.ts](../src/server/services/evaluations.ts) exposes `judgeEvaluations` for a caller's own history and `submitEvaluation` for scoring.
 
-1. Require JUDGE and obtain the event lock, rechecking actor activity.
+1. Require JUDGE and obtain the shared event lock, rechecking actor activity.
 2. Verify requested round is currently active and the team has the matching assignment.
-3. Take a shared lock on team row and verify approved, nonarchived state.
-4. Load round criteria and validate every criterion exactly once via [scoring.ts](../src/server/services/scoring.ts) `validateScores`. Score must be finite, nonnegative, at most two decimals and <= criterion maximum. Convert to integer hundredths.
+3. Take an exclusive lock on the team row and verify approved, nonarchived state.
+4. Load round criteria and validate every criterion exactly once via [scoring.ts](../src/server/services/scoring.ts) `validateScores`. Score must be finite, nonnegative, at most two decimals and <= criterion maximum. Convert to integer hundredths. The score maximum is backed by a composite database foreign key and a check constraint.
 5. Insert an evaluation when no previous exists and no version was supplied. If an evaluation exists, require exact version, increment and replace its criterion-score rows atomically.
 6. Return evaluation with ID, new version, updated timestamp and decimal scores. Next committed leaderboard read uses that value.
 
@@ -105,7 +105,7 @@ Closed round submissions fail with ROUND_INACTIVE, including edits; an administr
 
 ## Leaderboard (D08–D11)
 
-[leaderboard.ts](../src/server/services/leaderboard.ts) starts with default-private event settings. Only an admin can preview privately or update visibility. Public responses include name, authorized logo URL, rank and normalized score, plus whole-board visibility and update time. The SQL CTE gates eligible and score data behind visibility or a current active admin account, then aggregates totals, configured-round maxima and update timestamps using one committed snapshot. Unchanged snapshots reuse rankings after a fresh access check; concurrent misses share the computation where access contexts match.
+[leaderboard.ts](../src/server/services/leaderboard.ts) starts with default-private event settings. Only an admin can preview privately or update visibility. Public responses include name, authorized logo URL, rank and normalized score, plus whole-board visibility and update time. The SQL CTE gates eligible and score data behind visibility or a current active admin account, then aggregates totals, configured-round maxima and public-field/eligible evaluation timestamps using one committed snapshot. A dedicated team timestamp changes only for public team metadata, so roster, attendance and payment edits do not expose their timing. Unchanged snapshots reuse rankings after a fresh access check; concurrent misses share the computation where access contexts match.
 
 Current provisional formula for a team with R configured rounds:
 

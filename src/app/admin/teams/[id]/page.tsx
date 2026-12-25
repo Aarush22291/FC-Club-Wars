@@ -4,6 +4,7 @@ import { getTeamDetail } from "@/server/services/teams";
 import { idSchema } from "@/contracts/validation";
 import { ApiError } from "@/server/http/errors";
 import { notFound } from "next/navigation";
+export const metadata = { title: "Team administration" };
 export default async function AdminTeamPage({
   params,
 }: {

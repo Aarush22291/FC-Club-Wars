@@ -15,18 +15,27 @@ import {
 
 loadEnvConfig(process.cwd());
 
+class SeedConfigurationError extends Error {}
+
 async function main() {
   const url = process.env.TEST_DATABASE_URL;
+  let parsed: URL | undefined;
+  try {
+    if (url) parsed = new URL(url);
+  } catch {
+    // Do not include credentials from an invalid connection string in output.
+  }
   if (
-    !url ||
-    !["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname)
+    !parsed ||
+    !["postgres:", "postgresql:"].includes(parsed.protocol) ||
+    !["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
   ) {
-    throw new Error(
+    throw new SeedConfigurationError(
       "Set TEST_DATABASE_URL to an isolated local PostgreSQL test database.",
     );
   }
 
-  const pool = new Pool({ connectionString: url });
+  const pool = new Pool({ connectionString: parsed.toString() });
   const db = drizzle({ client: pool });
   try {
     await db.transaction(async (tx) => {
@@ -68,28 +77,64 @@ async function main() {
         const [team] = await tx
           .select()
           .from(teams)
-          .where(eq(teams.representativeId, "fixture-rep-approved"));
+          .where(eq(teams.representativeId, "fixture-rep-approved"))
+          .for("update");
+        if (team.archivedAt || team.approvalStatus !== "APPROVED")
+          throw new SeedConfigurationError(
+            "Use a fresh approved synthetic team for --event.",
+          );
         const templateMembers = Array.from({ length: 6 }, (_, index) => ({
           id: `00000000-0000-4000-8000-00000000001${index}`,
           teamId: team.id,
           name: `Synthetic Member ${index + 1}`,
         }));
-        await tx.insert(members).values(templateMembers).onConflictDoNothing();
-        await tx
-          .insert(roster)
-          .values(
+        const existingMembers = await tx
+          .select()
+          .from(members)
+          .where(eq(members.teamId, team.id));
+        const existingRoster = await tx
+          .select()
+          .from(roster)
+          .where(eq(roster.teamId, team.id));
+        if (
+          !existingMembers.length &&
+          !existingRoster.length &&
+          team.version === 1 &&
+          !team.constantsLocked
+        ) {
+          await tx.insert(members).values(templateMembers);
+          await tx.insert(roster).values(
             templateMembers.map((member, index) => ({
               teamId: team.id,
               memberId: member.id,
               day: index < 4 ? 0 : index - 3,
             })),
-          )
-          .onConflictDoNothing();
-        if (!team.constantsLocked)
+          );
           await tx
             .update(teams)
             .set({ constantsLocked: true, version: team.version + 1 })
             .where(eq(teams.id, team.id));
+        } else if (
+          !team.constantsLocked ||
+          existingMembers.length !== templateMembers.length ||
+          existingRoster.length !== templateMembers.length ||
+          templateMembers.some(
+            (member, index) =>
+              !existingMembers.some(
+                (existing) =>
+                  existing.id === member.id && existing.name === member.name,
+              ) ||
+              !existingRoster.some(
+                (existing) =>
+                  existing.memberId === member.id &&
+                  existing.day === (index < 4 ? 0 : index - 3),
+              ),
+          )
+        ) {
+          throw new SeedConfigurationError(
+            "The synthetic club roster has changed. Use a fresh isolated test database for --event.",
+          );
+        }
         const templateRounds = [
           {
             id: "00000000-0000-4000-8000-000000000101",
@@ -131,7 +176,11 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  console.error("Failed to seed the local test database.");
+main().catch((error: unknown) => {
+  console.error(
+    error instanceof SeedConfigurationError
+      ? error.message
+      : "Failed to seed the local test database.",
+  );
   process.exitCode = 1;
 });

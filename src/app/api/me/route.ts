@@ -1,13 +1,8 @@
 import { requireActor } from "@/server/auth/session";
-import { errorResponse, jsonData } from "@/server/http/errors";
+import { jsonData } from "@/server/http/errors";
+import { route } from "@/server/http/route";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export async function GET() {
-  try {
-    return jsonData(await requireActor());
-  } catch (error) {
-    return errorResponse(error);
-  }
-}
+export const GET = route(async () => jsonData(await requireActor()));

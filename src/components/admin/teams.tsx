@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmation } from "@/components/confirmation";
+
 import { useState } from "react";
 import Link from "next/link";
 import { ListPagination } from "@/components/list-pagination";
@@ -25,13 +27,15 @@ export function AdminTeams({
   const [filter, setFilter] = useState<Approval | "">("");
   const [teamOffset, setTeamOffset] = useState(0);
   const [paymentOffset, setPaymentOffset] = useState(0);
+  const [paymentStatus, setPaymentStatus] =
+    useState<Payment["status"]>("PENDING");
   const teams = useApi<TeamSummary[]>(
     `/api/admin/teams?limit=50&offset=${teamOffset}${filter ? `&approvalStatus=${filter}` : ""}`,
     undefined,
     initial ? { data: initial.teams, nextOffset: initial.teamNext } : undefined,
   );
   const payments = useApi<Payment[]>(
-    `/api/admin/payments?status=PENDING&limit=50&offset=${paymentOffset}`,
+    `/api/admin/payments?status=${paymentStatus}&limit=50&offset=${paymentOffset}`,
     undefined,
     initial
       ? { data: initial.payments, nextOffset: initial.paymentNext }
@@ -111,8 +115,22 @@ export function AdminTeams({
       </section>
       <section>
         <h2>Payment review</h2>
+        <label>
+          Payment status
+          <select
+            value={paymentStatus}
+            onChange={(event) => {
+              setPaymentStatus(event.target.value as Payment["status"]);
+              setPaymentOffset(0);
+            }}
+          >
+            <option value="PENDING">Pending</option>
+            <option value="VERIFIED">Verified</option>
+            <option value="REJECTED">Rejected</option>
+          </select>
+        </label>
         <FetchState {...payments} onRetry={payments.refresh}>
-          {payments.data?.length === 0 && <p>No pending payments.</p>}
+          {payments.data?.length === 0 && <p>No payments match the filter.</p>}
           {payments.data?.map((payment) => (
             <PaymentForm
               key={`${payment.id}-${payment.version}`}
@@ -144,13 +162,14 @@ function PaymentForm({
   payment: Payment;
   refresh: () => Promise<void>;
 }) {
+  const confirm = useConfirmation();
   const mutation = useMutation(refresh);
   return (
     <form
       onSubmit={async (event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
-        if (window.confirm("Save this payment review?"))
+        if (await confirm("Save this payment review?"))
           await mutation.run(() =>
             api(
               `/api/admin/payments/${payment.id}`,
@@ -166,6 +185,15 @@ function PaymentForm({
       <fieldset disabled={mutation.pending}>
         <legend>{payment.teamName}</legend>
         <p>
+          Submitted:{" "}
+          <time dateTime={payment.createdAt}>
+            {new Date(payment.createdAt).toLocaleString("en-IN", {
+              timeZone: "Asia/Kolkata",
+              timeZoneName: "short",
+            })}
+          </time>
+        </p>
+        <p>
           <a
             href={`/api/admin/payments/${payment.id}/evidence`}
             target="_blank"
@@ -174,17 +202,26 @@ function PaymentForm({
             View private evidence
           </a>
         </p>
-        <label>
-          Decision{" "}
-          <select name="status">
-            <option value="VERIFIED">Verify</option>
-            <option value="REJECTED">Reject</option>
-          </select>
-        </label>
-        <label>
-          Reason <input name="reason" maxLength={500} />
-        </label>
-        <button>Save review</button>
+        {payment.status === "PENDING" ? (
+          <>
+            <label>
+              Decision{" "}
+              <select name="status">
+                <option value="VERIFIED">Verify</option>
+                <option value="REJECTED">Reject</option>
+              </select>
+            </label>
+            <label>
+              Reason <input name="reason" maxLength={500} />
+            </label>
+            <button>Save review</button>
+          </>
+        ) : (
+          <>
+            <p>Status: {payment.status}</p>
+            {payment.reason && <p>Reason: {payment.reason}</p>}
+          </>
+        )}
       </fieldset>
       <Feedback {...mutation} />
     </form>

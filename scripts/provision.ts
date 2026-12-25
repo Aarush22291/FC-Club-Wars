@@ -14,9 +14,15 @@ async function main() {
       "Provide an existing Neon Auth user ID and ADMIN or JUDGE role, and set DATABASE_URL_UNPOOLED.",
     );
   }
+  const url = new URL(process.env.DATABASE_URL_UNPOOLED);
+  if (
+    !["postgres:", "postgresql:"].includes(url.protocol) ||
+    url.hostname.includes("-pooler")
+  )
+    throw new Error("Provisioning requires a direct PostgreSQL connection.");
 
   const pool = new Pool({
-    connectionString: process.env.DATABASE_URL_UNPOOLED,
+    connectionString: url.toString(),
   });
   const db = drizzle({ client: pool });
   try {

@@ -7,7 +7,7 @@ Club Wars is a single full-stack Next.js application for a two-day inter-club co
 | Layer                       | Implementation                                                                                                          |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Web application             | Next.js 16.5.3 App Router, React 19.3.1, TypeScript 5.9.3 with strict checking                                          |
-| Runtime and package manager | Node.js >=22, pnpm 12.4.2                                                                                               |
+| Runtime and package manager | Node.js >=22, pnpm 12.30.1                                                                                              |
 | Identity                    | Neon Auth, `@neon/auth` 0.9.0, server-side session lookup and same-origin SDK proxy                                     |
 | Persistence                 | Neon PostgreSQL, Drizzle ORM 0.45.4, Drizzle Kit 0.31.11, node-postgres 8.23.1                                          |
 | Contracts                   | Zod 4.6.7 input schemas, TypeScript DTOs                                                                                |
@@ -84,7 +84,7 @@ Reads may use repeatable-read, read-only transactions when assembling multiple r
 - **Locks and optimistic versions.** [access.ts](../src/server/services/access.ts) centralizes row locking and version checks. A team row serializes roster, approval, payment and attendance changes. Round, assignment and visibility changes take an exclusive lock on the seeded singleton event row. Score submissions take a shared event lock and an exclusive target-team lock, allowing independent teams to score concurrently while preserving event consistency.
 - **Historical records.** Team archive, judge deactivation, retained member/evidence rows and attendance snapshots preserve event history. Current evaluations are replaced atomically rather than accumulated.
 - **Private media proxy.** Normalized WebP objects live in private storage. The service authorizes access and sends no-store binary responses. Storage and database operations span two systems, so cleanup checks database references after failure.
-- **Committed-data polling.** Leaderboard reads use snapshot-keyed caching, an uncached authorization gate, single-flight ranking computation and ETag support. Browser polling remains request-driven and retries transient errors with backoff. Realtime and audience capacity depend on staging load targets.
+- **Committed-data polling.** Leaderboard reads use snapshot-keyed caching, an uncached authorization gate, single-flight ranking computation and ETag support. Leaderboard timestamps are scoped to eligible teams and public team fields, visibility, rounds and eligible evaluations. Browser polling remains request-driven and retries transient errors with backoff. Realtime and audience capacity depend on staging load targets.
 - **Integer scores and exact ranks.** Hundredths in PostgreSQL and rational BigInt arithmetic in `rankTeams` avoid floating-point tie drift.
 
 These choices reflect the implementation and provisional development decisions recorded in the `club-wars-implementation-plan/06_DECISIONS.md`. See [database constraints](DATABASE.md), [authentication](AUTHENTICATION.md), [API contract](API_REFERENCE.md) and [contribution workflow](CONTRIBUTING.md) for extension patterns.

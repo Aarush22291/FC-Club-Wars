@@ -36,6 +36,36 @@ nav {
   padding-bottom: 12px;
   border-bottom: 1px solid #cdd5df;
 }
+.dashboard-nav {
+  max-width: 928px;
+  margin: 24px auto 0;
+  padding: 0 16px 12px;
+}
+.dashboard-nav [aria-current="page"] {
+  font-weight: 700;
+  text-decoration-thickness: 2px;
+}
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -100px;
+  z-index: 10;
+  background: white;
+  padding: 8px;
+}
+.skip-link:focus {
+  top: 12px;
+}
+dialog {
+  max-width: min(420px, calc(100% - 32px));
+  border: 1px solid #788799;
+  border-radius: 10px;
+  padding: 20px;
+  color: inherit;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
 section,
 fieldset {
   background: white;
@@ -59,7 +89,7 @@ button {
   border-radius: 6px;
   border: 1px solid #788799;
 }
-input:not([type="checkbox"]),
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 select,
 textarea {
   width: 100%;
@@ -113,9 +143,6 @@ td {
 .row > input {
   flex: 1;
   min-width: 130px;
-}
-.muted {
-  color: #4e5c6c;
 }
 .logo {
   object-fit: contain;

@@ -9,6 +9,6 @@ export const GET = protectedRoute("JUDGE", async (request, _params, actor) => {
     idSchema,
     new URL(request.url).searchParams.get("roundId"),
   );
-  const page = readListPage(request);
+  const page = readListPage(request, "roundId");
   return jsonPage(await judgeEvaluations(actor, roundId, page), page);
 });

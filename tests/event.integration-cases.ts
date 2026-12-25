@@ -74,6 +74,21 @@ export async function exerciseEventRoutes(
   assert.equal(pageTwo.length, 1);
   assert.notEqual(pageOne[0].id, pageTwo[0].id);
   await denied(await call("/api/admin/teams?limit=201", admin), 422);
+  await denied(
+    await call("/api/admin/teams?limit=1&limit=2", admin),
+    422,
+    "VALIDATION_ERROR",
+  );
+  await denied(
+    await call("/api/admin/payments?unknown=x", admin),
+    422,
+    "VALIDATION_ERROR",
+  );
+  await denied(
+    await call("/api/admin/attendance/export?day=1&day=2", admin),
+    422,
+    "VALIDATION_ERROR",
+  );
   await denied(await call("/api/judge/dashboard", rep), 403);
 
   const adminCreatedName = `Admin-created Club ${randomUUID()}`;
@@ -92,6 +107,14 @@ export async function exerciseEventRoutes(
     }),
   );
   assert.equal(renamed.version, 2);
+  await denied(
+    await call(createdPath, admin, "PATCH", {
+      name: "Stale rename",
+      version: 1,
+    }),
+    409,
+    "VERSION_CONFLICT",
+  );
   assert.equal(
     (
       await data<TeamSummary[]>(
@@ -162,6 +185,16 @@ export async function exerciseEventRoutes(
     409,
   );
   await denied(await call("/api/teams/me", rep), 403, "APPROVAL_REQUIRED");
+  await denied(
+    await call("/api/teams/me/roster", rep),
+    403,
+    "APPROVAL_REQUIRED",
+  );
+  await denied(
+    await call("/api/teams/me/roster?day=1&day=2", "fixture-rep-rejected"),
+    403,
+    "APPROVAL_REQUIRED",
+  );
   const teamId = registered.teamId;
   const adminTeamPath = `/api/admin/teams/${teamId}`;
   await denied(
@@ -188,6 +221,24 @@ export async function exerciseEventRoutes(
     call("/api/teams/me", rep).then((response) => data<TeamDetail>(response));
   let team = await readTeam();
   await denied(
+    await call("/api/teams/me/roster?day=1&day=2", rep),
+    422,
+    "VALIDATION_ERROR",
+  );
+  await denied(
+    await fetch(`${baseUrl}${adminTeamPath}`, {
+      method: "PATCH",
+      headers: {
+        Origin: origin,
+        Cookie: `__Secure-neon-auth.session_token=${admin}`,
+        "Content-Type": "text/plain",
+      },
+      body: JSON.stringify({ name: "Invalid type", version: team.version }),
+    }),
+    415,
+    "VALIDATION_ERROR",
+  );
+  await denied(
     await call("/api/teams/me", rep, "PATCH", {
       name: "Unreviewed rename",
       version: team.version,
@@ -207,7 +258,7 @@ export async function exerciseEventRoutes(
   );
   const constantInput = {
     members: Array.from({ length: 4 }, (_, index) => ({
-      name: `Constant ${index + 1}`,
+      name: index === 0 ? "=2+2" : `Constant ${index + 1}`,
     })),
     version: team.version,
   };
@@ -269,6 +320,11 @@ export async function exerciseEventRoutes(
     add(1, { name: "Variable 4B" }, day1.version),
   ]);
   assert.deepEqual(race.map((response) => response.status).sort(), [201, 409]);
+  await denied(
+    race.find((response) => response.status === 409)!,
+    409,
+    "VERSION_CONFLICT",
+  );
   team = await readTeam();
   assert.equal(team.rosters[0].count, 8);
   await denied(
@@ -283,6 +339,7 @@ export async function exerciseEventRoutes(
       team.version,
     ),
     409,
+    "ROSTER_LIMIT",
   );
   const unrelatedTeam = await data<TeamDetail>(
     await call("/api/teams/me", "fixture-rep-approved"),
@@ -406,6 +463,16 @@ export async function exerciseEventRoutes(
       { status: "REJECTED", reason: "Demo review", version: 1 },
     ),
   );
+  await denied(
+    await call(
+      `/api/admin/payments/${firstPayment.paymentId}`,
+      admin,
+      "PATCH",
+      { status: "VERIFIED", version: 1 },
+    ),
+    409,
+    "VERSION_CONFLICT",
+  );
   const replacement = await data<{ paymentId: string }>(
     await call(
       "/api/teams/me/payment",
@@ -470,6 +537,11 @@ export async function exerciseEventRoutes(
     attendanceRace.map((response) => response.status).sort(),
     [200, 409],
   );
+  await denied(
+    attendanceRace.find((response) => response.status === 409)!,
+    409,
+    "VERSION_CONFLICT",
+  );
   const currentTeam = await readTeam();
   await denied(
     await call(
@@ -486,6 +558,14 @@ export async function exerciseEventRoutes(
       name: "Renamed constant",
       version: editedMember.version,
     }),
+  );
+  await denied(
+    await call(`${adminTeamPath}/members/${editedMember.id}`, admin, "PATCH", {
+      name: "Stale member rename",
+      version: editedMember.version,
+    }),
+    409,
+    "VERSION_CONFLICT",
   );
   assert.equal(
     (await readTeam()).rosters[0].constant.find(
@@ -504,7 +584,9 @@ export async function exerciseEventRoutes(
     admin,
   );
   assert.equal(exported.status, 200);
-  assert.match(await exported.text(), /UNMARKED/);
+  const csv = await exported.text();
+  assert.match(csv, /UNMARKED/);
+  assert.match(csv, /"'=2\+2"/);
   await denied(
     await call(`/api/admin/attendance/export?day=1&teamId=${teamId}`, rep),
     403,
@@ -516,6 +598,20 @@ export async function exerciseEventRoutes(
     dayTwoAttendance.members.filter((member) => member.status !== "UNMARKED")
       .length,
     0,
+  );
+  const dayTwoTeam = await readTeam();
+  await data(
+    await call("/api/admin/attendance", admin, "PUT", {
+      day: 2,
+      teamId,
+      version: dayTwoTeam.version,
+      marks: [{ memberId: dayTwoAttendance.members[0].id, status: "PRESENT" }],
+    }),
+  );
+  await denied(
+    await add(2, { name: "Locked day two" }, (await readTeam()).version),
+    409,
+    "HISTORY_CONFLICT",
   );
 
   const round1 = await data<Round>(
@@ -552,6 +648,14 @@ export async function exerciseEventRoutes(
     }),
   );
   assert.equal(editedRound.criteria[0].name, "Updated");
+  await denied(
+    await call(`/api/admin/rounds/${disposable.id}`, admin, "PATCH", {
+      name: "Stale round",
+      version: disposable.version,
+    }),
+    409,
+    "VERSION_CONFLICT",
+  );
   assert.equal(
     (await call(`/api/admin/rounds/${disposable.id}`, admin, "DELETE")).status,
     204,
@@ -578,6 +682,11 @@ export async function exerciseEventRoutes(
   assert.deepEqual(
     roundRace.map((response) => response.status).sort(),
     [200, 409],
+  );
+  await denied(
+    roundRace.find((response) => response.status === 409)!,
+    409,
+    "VERSION_CONFLICT",
   );
   const assign = async (
     assignments: { judgeId: string; teamId: string }[],
@@ -712,6 +821,44 @@ export async function exerciseEventRoutes(
     concurrentWrites.find((response) => response.status === 200)!,
   );
   const initialId = evaluation.id;
+  await denied(
+    concurrentWrites.find((response) => response.status === 409)!,
+    409,
+    "VERSION_CONFLICT",
+  );
+  // Direct SQL cannot bypass service-level score, version or payment invariants.
+  await assert.rejects(
+    pool.query(
+      "update criterion_scores set score_hundredths=max_score_hundredths+1 where evaluation_id=$1",
+      [initialId],
+    ),
+    { code: "23514" },
+  );
+  await assert.rejects(
+    pool.query(
+      "update criteria set max_score_hundredths=max_score_hundredths+1 where id=$1",
+      [round1.criteria[0].id],
+    ),
+    { code: "23503" },
+  );
+  await assert.rejects(
+    pool.query(
+      "insert into criteria (round_id,name,\"order\",max_score_hundredths) values ($1,'a',99,100)",
+      [round1.id],
+    ),
+    { code: "23505" },
+  );
+  await assert.rejects(
+    pool.query("update teams set version=0 where id=$1", [teamId]),
+    { code: "23514" },
+  );
+  await assert.rejects(
+    pool.query(
+      "insert into payments (team_id,evidence_key) values ($1,'synthetic-duplicate')",
+      [teamId],
+    ),
+    { code: "23505" },
+  );
   assert.equal(
     (
       await data<Evaluation[]>(
@@ -725,7 +872,19 @@ export async function exerciseEventRoutes(
   );
   assert.equal(otherEvaluations.length, 1);
   assert.equal(otherEvaluations[0].teamId, secondTeam.id);
-  await denied(await call(evalPath, judge, "PUT", { scores }), 409);
+  const rounded = await data<{ entries: LeaderboardEntry[] }>(
+    await call("/api/leaderboard", admin),
+  );
+  assert.equal(
+    rounded.entries.find((entry) => entry.name === registration.clubName)
+      ?.score,
+    416.67,
+  );
+  await denied(
+    await call(evalPath, judge, "PUT", { scores }),
+    409,
+    "VERSION_CONFLICT",
+  );
   evaluation = await data<Evaluation>(
     await call(evalPath, judge, "PUT", {
       scores: [
@@ -737,9 +896,37 @@ export async function exerciseEventRoutes(
   );
   assert.equal(evaluation.id, initialId);
   assert.equal(evaluation.version, 2);
-  await denied(await call(evalPath, judge, "PUT", { scores, version: 1 }), 409);
-  await denied(await assign([{ judgeId: otherJudge, teamId }]), 409);
+  await data(
+    await call(
+      `/api/judge/evaluations/${secondTeam.id}/${round1.id}`,
+      otherJudge,
+      "PUT",
+      {
+        scores: [
+          { ...scores[0], score: 10 },
+          { ...scores[1], score: 20 },
+        ],
+        version: otherEvaluations[0].version,
+      },
+    ),
+  );
+  await denied(
+    await call(evalPath, judge, "PUT", { scores, version: 1 }),
+    409,
+    "VERSION_CONFLICT",
+  );
+  await denied(
+    await assign([{ judgeId: otherJudge, teamId }]),
+    409,
+    "HISTORY_CONFLICT",
+  );
   await denied(await call("/api/leaderboard"), 403, "LEADERBOARD_PRIVATE");
+  for (const id of [rep, judge])
+    await denied(
+      await call("/api/leaderboard", id),
+      403,
+      "LEADERBOARD_PRIVATE",
+    );
   assert.deepEqual(
     await data(await call("/api/admin/settings/leaderboard", admin)),
     { public: false },
@@ -753,18 +940,43 @@ export async function exerciseEventRoutes(
       ?.score,
     500,
   );
+  assert.equal(
+    preview.entries.filter((entry) => entry.rank === 1 && entry.score === 500)
+      .length,
+    2,
+  );
   const switchRace = await Promise.all([
     activate(round2.id),
     call(evalPath, judge, "PUT", {
       scores: [
         { ...scores[0], score: 10 },
-        { ...scores[1], score: 20 },
+        { ...scores[1], score: 19 },
       ],
       version: evaluation.version,
     }),
   ]);
   assert.equal(switchRace[0].status, 200);
   assert.ok([200, 409].includes(switchRace[1].status));
+  const expectedVersion =
+    evaluation.version + Number(switchRace[1].status === 200);
+  if (switchRace[1].status === 200)
+    assert.equal(
+      (await data<Evaluation>(switchRace[1])).version,
+      expectedVersion,
+    );
+  else await denied(switchRace[1], 409, "ROUND_INACTIVE");
+  const afterSwitch = (
+    await data<Evaluation[]>(
+      await call(`/api/judge/evaluations?roundId=${round1.id}`, judge),
+    )
+  )[0];
+  assert.equal(afterSwitch.version, expectedVersion);
+  assert.equal(
+    afterSwitch.scores.find(
+      (score) => score.criterionId === scores[1].criterionId,
+    )?.score,
+    switchRace[1].status === 200 ? 19 : 20,
+  );
   await denied(
     await call(evalPath, judge, "PUT", { scores, version: evaluation.version }),
     409,
@@ -773,7 +985,21 @@ export async function exerciseEventRoutes(
   await denied(
     await call(`/api/admin/rounds/${round1.id}`, admin, "DELETE"),
     409,
+    "HISTORY_CONFLICT",
   );
+  if (switchRace[1].status === 200) {
+    await data(await activate(round1.id));
+    await data(
+      await call(evalPath, judge, "PUT", {
+        scores: [
+          { ...scores[0], score: 10 },
+          { ...scores[1], score: 20 },
+        ],
+        version: afterSwitch.version,
+      }),
+    );
+    await data(await activate(round2.id));
+  }
   await data<Evaluation>(
     await call(`/api/judge/evaluations/${teamId}/${round2.id}`, judge, "PUT", {
       scores: [{ criterionId: round2.criteria[0].id, score: 20 }],
@@ -794,6 +1020,12 @@ export async function exerciseEventRoutes(
   const conditional = () =>
     fetch(`${baseUrl}/api/leaderboard`, { headers: { "If-None-Match": etag } });
   assert.equal((await conditional()).status, 304);
+  await pool.query("update teams set updated_at=now()+interval '1 hour'");
+  assert.equal(
+    (await conditional()).status,
+    304,
+    "Private team changes must not change the public representation.",
+  );
   // Score changes immediately invalidate the cached representation.
   const round2Evaluation = (
     await data<Evaluation[]>(
@@ -847,6 +1079,11 @@ export async function exerciseEventRoutes(
     204,
   );
   await denied(await call("/api/me", rep), 403);
+  assert.equal(
+    (await call(`/api/admin/payments/${replacement.paymentId}/evidence`, admin))
+      .status,
+    200,
+  );
   assert.equal(
     (await data<AttendanceTeam[]>(await call(attendancePath, admin)))[0].members
       .length,

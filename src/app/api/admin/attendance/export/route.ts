@@ -1,11 +1,11 @@
 import { dayQuerySchema, idSchema } from "@/contracts/validation";
 import { protectedRoute } from "@/server/http/route";
-import { validate } from "@/server/http/validation";
+import { readQuery, validate } from "@/server/http/validation";
 import { listAttendance } from "@/server/services/attendance";
 import { attendanceCsvStream } from "@/server/services/csv";
 
 export const GET = protectedRoute("ADMIN", async (request, _params, actor) => {
-  const query = new URL(request.url).searchParams;
+  const query = readQuery(request, "day", "teamId");
   const day = validate(dayQuerySchema, query.get("day"));
   const rows = await listAttendance(
     actor,

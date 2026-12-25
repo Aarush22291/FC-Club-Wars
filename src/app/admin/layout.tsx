@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { requireDashboardPage } from "@/server/auth/pages";
-import { SignOut } from "@/components/sign-out";
-import Link from "next/link";
+import { DashboardNav } from "@/components/dashboard-nav";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Administration" };
 
 export default async function AdminLayout({
   children,
@@ -13,16 +13,20 @@ export default async function AdminLayout({
   await requireDashboardPage("/admin");
   return (
     <>
-      <nav>
-        <Link href="/admin">Overview</Link>
-        <Link href="/admin/teams">Teams</Link>
-        <Link href="/admin/rounds">Rounds</Link>
-        <Link href="/admin/attendance">Attendance</Link>
-        <Link href="/admin/judges">Judges</Link>
-        <Link href="/admin/leaderboard">Leaderboard</Link>
-        <SignOut />
-      </nav>
-      {children}
+      <DashboardNav
+        label="Administration"
+        links={[
+          { href: "/admin", title: "Overview" },
+          { href: "/admin/teams", title: "Teams" },
+          { href: "/admin/rounds", title: "Rounds" },
+          { href: "/admin/attendance", title: "Attendance" },
+          { href: "/admin/judges", title: "Judges" },
+          { href: "/admin/leaderboard", title: "Leaderboard" },
+        ]}
+      />
+      <main id="main-content" tabIndex={-1}>
+        {children}
+      </main>
     </>
   );
 }

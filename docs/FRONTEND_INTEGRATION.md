@@ -147,7 +147,7 @@ Protected page entry points call requireDashboardPage on each server-rendered na
 
 ### Team roster and uploads
 
-Read TeamDetail once for the lock flags and both days' rosters. Use TeamRoster for the representative endpoint; AdminTeam supplies the already-fetched TeamDetail and refresh callback to TeamRosterEditor, preserving the selected day and feedback across updates. Keep exactly four constants in the submission, use the relevant day's roster, and use the latest team version. Confirm constant lock and destructive/irreversible actions as the existing forms do. Handle File input with multipart and refresh the team detail after upload. Image URL is relative; use an unoptimized Next Image (as Leaderboard does) or normal browser image with same-origin requests.
+Read TeamDetail once for the lock flags and both days' rosters. Use TeamRoster for the representative endpoint; AdminTeam supplies the already-fetched TeamDetail and refresh callback to TeamRosterEditor, preserving the selected day and feedback across updates. Keep exactly four constants in the submission, use the relevant day's roster, and use the latest team version. Use `useConfirmation()` from [confirmation.tsx](../src/components/confirmation.tsx) and await the boolean result before a constant lock, destructive action or discarding a draft. The root provider supplies a native keyboard-accessible modal. Handle File input with multipart and refresh the team detail after upload. Image URL is relative; use an unoptimized Next Image (as Leaderboard does) or normal browser image with same-origin requests.
 
 ### Admin operations
 

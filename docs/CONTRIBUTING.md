@@ -81,7 +81,7 @@ Tests should assert backend enforcement through API paths in addition to unit lo
 
 ## Git and PR workflow
 
-The project originated in an untracked workspace. Its initial GitHub repository is 7Biscuits/FC-Club-Wars with main as the default branch. A GitHub Actions workflow exists. Hosted CI results and enforced branching conventions have yet to be verified. The following is a suggested team workflow:
+The project originated in an untracked workspace. The current GitHub repository is founder-srm/FC-Club-Wars, transferred from 7Biscuits, with main as the default branch. Hosted backend checks passed for the high- and medium-severity fixes. Enforced branching conventions remain to be confirmed. The following is a suggested team workflow:
 
 1. Sync the agreed default branch; use a short-lived branch like `feat/attendance-correction`, `fix/roster-validation` or `docs/api-reference`.
 2. Keep each change scoped to a reviewable feature or fix. Commit messages can use concise imperative conventional prefixes (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`).

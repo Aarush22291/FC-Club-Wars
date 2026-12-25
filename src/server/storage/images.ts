@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { ApiError } from "@/server/http/errors";
+import { mediaType } from "@/server/http/validation";
 
 import { MAX_IMAGE_BYTES, MAX_IMAGE_LABEL } from "@/contracts/upload";
 
@@ -110,7 +111,7 @@ export async function sanitizeImage(
 
 export async function readImageUpload(request: Request, logo: boolean) {
   const contentType = request.headers.get("content-type") ?? "";
-  if (!contentType.startsWith("multipart/form-data;") || !request.body)
+  if (mediaType(request) !== "multipart/form-data" || !request.body)
     throw new ApiError(
       415,
       "UPLOAD_INVALID",
@@ -136,7 +137,9 @@ export async function readImageUpload(request: Request, logo: boolean) {
   let form: FormData;
   try {
     form = await new Response(bounded, {
-      headers: { "Content-Type": contentType },
+      headers: {
+        "Content-Type": contentType.replace(/^[^;]+/, "multipart/form-data"),
+      },
     }).formData();
   } catch {
     if (oversized)

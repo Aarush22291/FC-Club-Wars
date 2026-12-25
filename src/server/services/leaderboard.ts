@@ -10,7 +10,8 @@ import { lockEvent } from "./access";
 import { rankTeams } from "./scoring";
 import { logoUrl } from "./teams";
 
-export async function leaderboardVisibility() {
+export async function leaderboardVisibility(actor: Me) {
+  requireRole(actor, "ADMIN");
   const [settings] = await getDb()
     .select({ public: eventSettings.leaderboardPublic })
     .from(eventSettings)
@@ -56,8 +57,7 @@ export async function getLeaderboard(actor?: Me): Promise<CachedBoard> {
   }>(sql`
     select pg_current_snapshot()::text as snapshot,
       coalesce((select leaderboard_public from event_settings where id = 1), false)
-      or exists (select 1 from app_users where id = ${actor?.id ?? null}
-        and role = 'ADMIN' and is_active) as allowed
+      or ${actor?.role === "ADMIN" ? sql`exists (select 1 from app_users where id = ${actor.id} and role = 'ADMIN' and is_active)` : sql`false`} as allowed
   `);
   if (!access.allowed) throw privateBoardError();
   if (cached?.snapshot === access.snapshot) return cached;
@@ -91,14 +91,12 @@ async function buildLeaderboard(actor?: Me): Promise<CachedBoard> {
   // before selecting clubs or evaluation data, including after a cache miss.
   const result = await getDb().execute<Snapshot>(sql`
     with settings as (
-      select coalesce((select leaderboard_public from event_settings where id = 1), false) as public,
-        (select updated_at from event_settings where id = 1) as updated_at
+      select coalesce(s.leaderboard_public, false) as public, s.updated_at
+      from (values (1)) as singleton(id) left join event_settings s on s.id = singleton.id
     ), access as (
-      select public, updated_at, public or exists (
-        select 1 from app_users where id = ${actor?.id ?? null} and role = 'ADMIN' and is_active
-      ) as allowed from settings
+      select public, updated_at, public or ${actor?.role === "ADMIN" ? sql`exists (select 1 from app_users where id = ${actor.id} and role = 'ADMIN' and is_active)` : sql`false`} as allowed from settings
     ), eligible as (
-      select t.id, t.name, t.logo_key from teams t cross join access a
+      select t.id, t.name, t.logo_key, t.public_changed_at from teams t cross join access a
       where a.allowed and t.approval_status = 'APPROVED' and t.archived_at is null
     ), maximums as (
       select r.id, coalesce(sum(c.max_score_hundredths), 0) as max_score
@@ -113,7 +111,7 @@ async function buildLeaderboard(actor?: Me): Promise<CachedBoard> {
       coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'logoKey', logo_key)) from eligible), '[]'::jsonb) as teams,
       coalesce((select jsonb_agg(jsonb_build_object('id', id, 'maxScoreHundredths', max_score)) from maximums), '[]'::jsonb) as maximums,
       coalesce((select jsonb_agg(jsonb_build_object('teamId', team_id, 'roundId', round_id, 'scoreHundredths', score)) from totals), '[]'::jsonb) as totals,
-      case when a.allowed then greatest(a.updated_at, (select max(updated_at) from teams), (select max(updated_at) from rounds), (select max(updated_at) from evaluations)) end as "updatedAt"
+      case when a.allowed then greatest(a.updated_at, (select max(public_changed_at) from eligible), (select max(updated_at) from rounds), (select max(e.updated_at) from evaluations e join eligible t on t.id = e.team_id)) end as "updatedAt"
     from access a
   `);
   const snapshot = result.rows[0];

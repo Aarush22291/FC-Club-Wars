@@ -7,8 +7,8 @@ import {
   setLeaderboardVisibility,
 } from "@/server/services/leaderboard";
 
-export const GET = protectedRoute("ADMIN", async () =>
-  jsonData(await leaderboardVisibility()),
+export const GET = protectedRoute("ADMIN", async (_request, _params, actor) =>
+  jsonData(await leaderboardVisibility(actor)),
 );
 export const PATCH = protectedRoute(
   "ADMIN",

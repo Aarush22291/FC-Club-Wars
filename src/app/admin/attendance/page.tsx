@@ -10,3 +10,4 @@ export default async function Page() {
   ]);
   return <AttendancePage initial={{ teams, attendance }} />;
 }
+export const metadata = { title: "Attendance" };

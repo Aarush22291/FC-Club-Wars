@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmation } from "@/components/confirmation";
+
 import type { Judge, JudgeAssignment, TeamSummary } from "@/contracts/models";
 import {
   Feedback,
@@ -19,6 +21,7 @@ export function JudgesPage({
     etag: string;
   };
 }) {
+  const confirm = useConfirmation();
   const judges = useApi<Judge[]>(
     "/api/admin/judges",
     undefined,
@@ -100,7 +103,7 @@ export function JudgesPage({
                     const judgeId = String(form.get(team.id) ?? "");
                     if (judgeId) saved.push({ teamId: team.id, judgeId });
                   }
-                  if (window.confirm("Apply the selected team assignments?"))
+                  if (await confirm("Apply the selected team assignments?"))
                     await mapping.run(() =>
                       api("/api/admin/judge-assignments", {
                         ...jsonRequest("PUT", { assignments: saved }),
@@ -164,6 +167,7 @@ function JudgeRow({
   judge: Judge;
   refresh: () => Promise<void>;
 }) {
+  const confirm = useConfirmation();
   const mutation = useMutation(refresh);
   return (
     <div>
@@ -171,9 +175,10 @@ function JudgeRow({
         {judge.name} · {judge.email} · {judge.isActive ? "Active" : "Revoked"}
       </p>
       <button
+        type="button"
         disabled={!judge.isActive || mutation.pending}
-        onClick={() => {
-          if (window.confirm("Revoke judge access?"))
+        onClick={async () => {
+          if (await confirm("Revoke judge access?"))
             void mutation.run(() =>
               api(
                 `/api/admin/judges/${encodeURIComponent(judge.id)}`,

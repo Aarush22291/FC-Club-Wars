@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { jsonData } from "./errors";
-import { validate } from "./validation";
+import { readQuery, validate } from "./validation";
 
 export type ListPage = { limit: number; offset: number; take: number };
 const params = z.object({
@@ -8,8 +8,8 @@ const params = z.object({
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 });
 
-export function readListPage(request: Request): ListPage {
-  const query = new URL(request.url).searchParams;
+export function readListPage(request: Request, ...filters: string[]): ListPage {
+  const query = readQuery(request, "limit", "offset", ...filters);
   const { limit, offset } = validate(params, {
     limit: query.get("limit") ?? undefined,
     offset: query.get("offset") ?? undefined,

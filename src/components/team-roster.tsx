@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmation } from "@/components/confirmation";
+
 import { useState, useRef } from "react";
 import type { Day, Member, TeamDetail } from "@/contracts/models";
 import { api, jsonRequest } from "@/lib/api-client";
@@ -44,6 +46,7 @@ export function TeamRosterEditor({
   refresh: () => Promise<void>;
   admin?: boolean;
 }) {
+  const confirm = useConfirmation();
   const constants = useMutation(refresh);
   const variables = useMutation(refresh);
   const details = useMutation(refresh);
@@ -92,7 +95,9 @@ export function TeamRosterEditor({
                   const form = new FormData(event.currentTarget);
                   if (
                     admin ||
-                    window.confirm("Save and lock these four constant members?")
+                    (await confirm(
+                      "Save and lock these four constant members?",
+                    ))
                   )
                     await constants.run(() =>
                       api(
@@ -132,13 +137,13 @@ export function TeamRosterEditor({
                 <button
                   key={value}
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
                     if (value === day) return;
                     if (
                       dayDirty.current &&
-                      !window.confirm(
+                      !(await confirm(
                         "Discard unsaved variable member changes?",
-                      )
+                      ))
                     )
                       return;
                     dayDirty.current = false;
@@ -195,7 +200,7 @@ export function TeamRosterEditor({
                     dayDirty.current = false;
                 }}
                 remove={async () => {
-                  if (window.confirm(`Remove ${member.name} from Day ${day}?`))
+                  if (await confirm(`Remove ${member.name} from Day ${day}?`))
                     await variables.run(() =>
                       api(
                         `${endpoint}/roster/variable/${member.id}?day=${day}&version=${team.version}`,
@@ -316,12 +321,13 @@ export function TeamRosterEditor({
             </section>
           )}
           <button
-            onClick={() => {
+            type="button"
+            onClick={async () => {
               if (
                 dayDirty.current &&
-                !window.confirm(
+                !(await confirm(
                   "Reload roster and discard unsaved variable changes?",
-                )
+                ))
               )
                 return;
               dayDirty.current = false;

@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { requireDashboardPage } from "@/server/auth/pages";
-import { SignOut } from "@/components/sign-out";
-import Link from "next/link";
+import { DashboardNav } from "@/components/dashboard-nav";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Team dashboard" };
 
 export default async function TeamLayout({
   children,
@@ -13,13 +13,17 @@ export default async function TeamLayout({
   await requireDashboardPage("/team");
   return (
     <>
-      <nav>
-        <Link href="/team">Overview</Link>
-        <Link href="/team/roster">Roster</Link>
-        <Link href="/team/settings">Club settings</Link>
-        <SignOut />
-      </nav>
-      {children}
+      <DashboardNav
+        label="Team dashboard"
+        links={[
+          { href: "/team", title: "Overview" },
+          { href: "/team/roster", title: "Roster" },
+          { href: "/team/settings", title: "Club settings" },
+        ]}
+      />
+      <main id="main-content" tabIndex={-1}>
+        {children}
+      </main>
     </>
   );
 }

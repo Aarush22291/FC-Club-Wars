@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { requireDashboardPage } from "@/server/auth/pages";
-import { SignOut } from "@/components/sign-out";
-import Link from "next/link";
+import { DashboardNav } from "@/components/dashboard-nav";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Judge dashboard" };
 
 export default async function JudgeLayout({
   children,
@@ -13,11 +13,13 @@ export default async function JudgeLayout({
   await requireDashboardPage("/judge");
   return (
     <>
-      <nav>
-        <Link href="/judge">Assigned teams</Link>
-        <SignOut />
-      </nav>
-      {children}
+      <DashboardNav
+        label="Judge dashboard"
+        links={[{ href: "/judge", title: "Assigned teams" }]}
+      />
+      <main id="main-content" tabIndex={-1}>
+        {children}
+      </main>
     </>
   );
 }

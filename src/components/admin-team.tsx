@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmation } from "@/components/confirmation";
+
 import { useRouter } from "next/navigation";
 import type { TeamDetail } from "@/contracts/models";
 import { api, jsonRequest } from "@/lib/api-client";
@@ -13,7 +15,8 @@ export function AdminTeam({
   teamId: string;
   initial?: TeamDetail;
 }) {
-  const endpoint = `/api/admin/teams/${teamId}`;
+  const confirm = useConfirmation();
+  const endpoint = `/api/admin/teams/${encodeURIComponent(teamId)}`;
   const source = useApi<TeamDetail>(
     endpoint,
     undefined,
@@ -54,16 +57,22 @@ export function AdminTeam({
             >
               <label>
                 Club name
-                <input name="name" defaultValue={source.data.name} required />
+                <input
+                  name="name"
+                  defaultValue={source.data.name}
+                  maxLength={120}
+                  required
+                />
               </label>
               <button disabled={busy}>Save club name</button>
               <Feedback {...rename} />
             </form>
             <form
+              key={source.data.approvalStatus}
               onSubmit={async (event) => {
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
-                if (window.confirm("Change registration approval?"))
+                if (await confirm("Change registration approval?"))
                   await approval.run(() =>
                     api(
                       `${endpoint}/approval`,
@@ -78,7 +87,18 @@ export function AdminTeam({
             >
               <label>
                 Approval
-                <select name="status">
+                <select
+                  name="status"
+                  defaultValue={
+                    source.data.approvalStatus === "PENDING"
+                      ? ""
+                      : source.data.approvalStatus
+                  }
+                  required
+                >
+                  <option disabled value="">
+                    Choose a decision
+                  </option>
                   <option>APPROVED</option>
                   <option>REJECTED</option>
                 </select>
@@ -91,10 +111,11 @@ export function AdminTeam({
               <Feedback {...approval} />
             </form>
             <button
+              type="button"
               disabled={busy}
               onClick={async () => {
                 if (
-                  window.confirm(
+                  await confirm(
                     "Archive this team and remove its dashboard access?",
                   )
                 )
@@ -105,8 +126,10 @@ export function AdminTeam({
                         jsonRequest("DELETE"),
                       ),
                     )
-                  )
+                  ) {
                     router.replace("/admin/teams");
+                    router.refresh();
+                  }
               }}
             >
               Archive team

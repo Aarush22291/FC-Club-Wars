@@ -1,4 +1,5 @@
 import { LoginForm } from "@/components/login-form";
+export const metadata = { title: "Sign in" };
 export default async function Login({
   searchParams,
 }: {
@@ -10,5 +11,9 @@ export default async function Login({
     /^\/(admin|team|judge|pending|dashboard)(?:\/[^?#\\]*)?$/.test(requested)
       ? requested
       : "/dashboard";
-  return <LoginForm returnTo={returnTo} />;
+  return (
+    <main id="main-content" tabIndex={-1}>
+      <LoginForm returnTo={returnTo} />
+    </main>
+  );
 }

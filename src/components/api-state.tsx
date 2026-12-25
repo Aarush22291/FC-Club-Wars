@@ -147,6 +147,14 @@ export function useMutation(onSuccess?: () => void | Promise<unknown>) {
   return { pending, error, saved, run, reset };
 }
 
+function fieldLabel(field: string) {
+  const label = field
+    .replace(/\.(\d+)/g, (_, index: string) => ` ${Number(index) + 1}`)
+    .replaceAll(".", " · ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2");
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 export function ErrorNotice({ error }: { error: Error | null }) {
   const pathname = usePathname();
   if (!error) return null;
@@ -157,7 +165,9 @@ export function ErrorNotice({ error }: { error: Error | null }) {
         <ul>
           {Object.entries(error.fieldErrors).map(([field, message]) => (
             <li key={field}>
-              {field}: {message}
+              {field === "_request"
+                ? message
+                : `${fieldLabel(field)}: ${message}`}
             </li>
           ))}
         </ul>
@@ -205,7 +215,9 @@ export function FetchState({
     return (
       <>
         <ErrorNotice error={error} />
-        <button onClick={onRetry}>Retry</button>
+        <button type="button" onClick={onRetry}>
+          Retry
+        </button>
       </>
     );
   return (

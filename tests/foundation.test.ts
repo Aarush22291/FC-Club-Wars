@@ -11,7 +11,7 @@ import {
 } from "../src/server/auth/policy";
 import { ApiError, errorResponse, jsonData } from "../src/server/http/errors";
 import { assertMutationOrigin } from "../src/server/http/origin";
-import { readJson, validate } from "../src/server/http/validation";
+import { readJson, readQuery, validate } from "../src/server/http/validation";
 
 const identity = {
   id: "fixture-user",
@@ -111,11 +111,56 @@ test("strict input validation rejects extra privilege fields and malformed JSON"
   );
   await assert.rejects(
     readJson(
-      new Request("http://localhost", { method: "POST", body: "{" }),
+      new Request("http://localhost", {
+        method: "POST",
+        body: "{",
+        headers: { "Content-Type": "application/json" },
+      }),
       schema,
     ),
     hasError(400, "VALIDATION_ERROR"),
   );
+  const body = JSON.stringify({ name: "A" });
+  for (const type of [
+    "text/plain",
+    "application/jsonx",
+    "application/x-www-form-urlencoded",
+  ]) {
+    await assert.rejects(
+      readJson(
+        new Request("http://localhost", {
+          method: "POST",
+          headers: { "Content-Type": type },
+          body,
+        }),
+        schema,
+      ),
+      hasError(415, "VALIDATION_ERROR"),
+    );
+  }
+  assert.deepEqual(
+    await readJson(
+      new Request("http://localhost", {
+        method: "POST",
+        headers: { "Content-Type": "Application/JSON; charset=utf-8" },
+        body,
+      }),
+      schema,
+    ),
+    { name: "A" },
+  );
+});
+
+test("documented query parameters must occur at most once", () => {
+  assert.equal(
+    readQuery(new Request("http://localhost?day=1"), "day").get("day"),
+    "1",
+  );
+  for (const query of ["day=1&day=2", "day=1&unexpected=1", "day=1&%64ay=1"])
+    assert.throws(
+      () => readQuery(new Request(`http://localhost?${query}`), "day"),
+      hasError(422, "VALIDATION_ERROR"),
+    );
 });
 
 test("cookie mutation origin is checked without trusting Host", () => {
@@ -148,6 +193,15 @@ test("cookie mutation origin is checked without trusting Host", () => {
     hasError(403, "FORBIDDEN"),
   );
   assert.doesNotThrow(() => assertMutationOrigin(new Request(origin), origin));
+  for (const method of ["PATCH", "DELETE"])
+    assert.throws(
+      () => assertMutationOrigin(new Request(origin, { method }), origin),
+      hasError(403, "FORBIDDEN"),
+    );
+  for (const method of ["HEAD", "OPTIONS"])
+    assert.doesNotThrow(() =>
+      assertMutationOrigin(new Request(origin, { method }), origin),
+    );
 });
 
 test("structured response is private and has a request ID", async () => {

@@ -9,7 +9,10 @@ export async function exerciseReviewUi(
   teamId: string,
   clubName: string,
 ) {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await chromium.launch({
+    channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+    headless: true,
+  });
   const errors: string[] = [];
 
   async function pageFor(id?: string) {
@@ -77,6 +80,16 @@ export async function exerciseReviewUi(
         detailGets++;
     });
     await admin.goto(`${baseUrl}/admin/teams/${teamId}`);
+    assert.equal(
+      await admin.getByRole("navigation", { name: "Administration" }).count(),
+      1,
+    );
+    await admin.getByRole("link", { name: "Skip to main content" }).focus();
+    await admin.keyboard.press("Enter");
+    assert.equal(
+      await admin.evaluate(() => document.activeElement?.id),
+      "main-content",
+    );
     const dayTwo = admin.getByRole("button", { name: "Day 2", exact: true });
     await dayTwo.click();
     await admin.getByText("5/8 members", { exact: false }).waitFor();
@@ -100,42 +113,53 @@ export async function exerciseReviewUi(
     await createRound.getByLabel("Order", { exact: true }).fill("99");
     await createRound.getByLabel("Criterion 1 name").fill("Accuracy | clarity");
     await createRound.getByRole("button", { name: "Create round" }).click();
-    const disposableRound = admin
-      .locator("section")
-      .filter({
-        has: admin.getByRole("heading", {
-          name: "99. Browser round",
-          exact: true,
-        }),
-      });
+    const disposableRound = admin.locator("section").filter({
+      has: admin.getByRole("heading", {
+        name: "99. Browser round",
+        exact: true,
+      }),
+    });
     await disposableRound.getByText("Accuracy | clarity · 10").waitFor();
-    admin.once("dialog", (dialog) => void dialog.accept());
     await disposableRound.getByRole("button", { name: "Remove round" }).click();
+    await admin
+      .getByRole("dialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
     await disposableRound.waitFor({ state: "hidden" });
 
     await admin.goto(`${baseUrl}/admin/attendance`);
     await admin.getByLabel("Club", { exact: true }).selectOption(teamId);
-    const attendance = admin
-      .locator("section")
-      .filter({
-        has: admin.getByRole("heading", { name: clubName, exact: true }),
-      });
+    const attendance = admin.locator("section").filter({
+      has: admin.getByRole("heading", { name: clubName, exact: true }),
+    });
     const attendanceSelect = attendance.locator("select").last();
     await attendanceSelect.waitFor();
     const previousMark = await attendanceSelect.inputValue();
     await attendanceSelect.selectOption(
       previousMark === "PRESENT" ? "ABSENT" : "PRESENT",
     );
-    admin.once("dialog", (dialog) => void dialog.dismiss());
     await admin.getByRole("button", { name: "Day 2", exact: true }).click();
+    const confirmation = admin.getByRole("dialog", {
+      name: "Discard unsaved attendance marks?",
+    });
+    await confirmation.waitFor();
+    assert.equal(
+      await admin.evaluate(() => document.activeElement?.textContent),
+      "Cancel",
+    );
+    await admin.keyboard.press("Escape");
+    await confirmation.waitFor({ state: "hidden" });
     assert.equal(
       await admin
         .getByRole("button", { name: "Day 1", exact: true })
         .getAttribute("aria-pressed"),
       "true",
     );
-    admin.once("dialog", (dialog) => void dialog.accept());
     await admin.getByRole("button", { name: "Day 2", exact: true }).click();
+    await admin
+      .getByRole("dialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
     assert.equal(
       await admin
         .getByRole("button", { name: "Day 2", exact: true })
@@ -223,8 +247,11 @@ export async function exerciseReviewUi(
 
     await admin.goto(`${baseUrl}/admin/leaderboard`);
     await admin.getByRole("heading", { name: "Visibility: Public" }).waitFor();
-    admin.once("dialog", (dialog) => void dialog.accept());
     await admin.getByRole("button", { name: "Hide leaderboard" }).click();
+    await admin
+      .getByRole("dialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
     await admin.getByRole("heading", { name: "Visibility: Private" }).waitFor();
     await publicBoard.bringToFront();
     await publicBoard

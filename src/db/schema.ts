@@ -40,6 +40,7 @@ export const appUsers = pgTable(
       .defaultNow(),
   },
   (table) => [
+    index("app_users_role_active").on(table.role, table.isActive),
     pgPolicy("app_users_read", {
       for: "select",
       to: "public",
@@ -87,6 +88,10 @@ export const teams = pgTable(
       .notNull()
       .default(false),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    // Maintained by the public-team metadata trigger in migration 0006.
+    publicChangedAt: timestamp("public_changed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -98,6 +103,8 @@ export const teams = pgTable(
   (table) => [
     uniqueIndex("teams_name_unique").on(sql`lower(${table.name})`),
     index("teams_updated_at").on(table.updatedAt),
+    index("teams_approval_status").on(table.approvalStatus),
+    check("teams_version_positive", sql`${table.version} >= 1`),
   ],
 );
 
@@ -123,6 +130,7 @@ export const members = pgTable(
       table.teamId,
       sql`lower(${table.name})`,
     ),
+    check("members_version_positive", sql`${table.version} >= 1`),
   ],
 );
 
@@ -165,6 +173,10 @@ export const payments = pgTable(
   (table) => [
     index("payments_team_created").on(table.teamId, table.createdAt),
     index("payments_status").on(table.status),
+    uniqueIndex("payments_one_current_per_team")
+      .on(table.teamId)
+      .where(sql`${table.status} in ('PENDING', 'VERIFIED')`),
+    check("payments_version_positive", sql`${table.version} >= 1`),
   ],
 );
 
@@ -232,6 +244,8 @@ export const rounds = pgTable(
   },
   (table) => [
     uniqueIndex("round_order_unique").on(table.order),
+    check("rounds_order_positive", sql`${table.order} > 0`),
+    check("rounds_version_positive", sql`${table.version} >= 1`),
     index("rounds_updated_at").on(table.updatedAt),
     uniqueIndex("only_one_active_round")
       .on(table.isActive)
@@ -252,8 +266,18 @@ export const criteria = pgTable(
   },
   (table) => [
     unique("criterion_round_identity").on(table.roundId, table.id),
+    unique("criterion_round_identity_maximum").on(
+      table.roundId,
+      table.id,
+      table.maxScoreHundredths,
+    ),
     unique("criteria_order_unique").on(table.roundId, table.order),
+    uniqueIndex("criteria_round_name_unique").on(
+      table.roundId,
+      sql`lower(${table.name})`,
+    ),
     check("criterion_max_positive", sql`${table.maxScoreHundredths} > 0`),
+    check("criteria_order_positive", sql`${table.order} > 0`),
   ],
 );
 
@@ -303,7 +327,9 @@ export const evaluations = pgTable(
     ),
     unique("evaluation_round_identity").on(table.roundId, table.id),
     index("evaluation_round_team").on(table.roundId, table.teamId),
+    index("evaluations_team").on(table.teamId),
     index("evaluations_updated_at").on(table.updatedAt),
+    check("evaluations_version_positive", sql`${table.version} >= 1`),
   ],
 );
 
@@ -314,6 +340,7 @@ export const criterionScores = pgTable(
     criterionId: uuid("criterion_id").notNull(),
     roundId: uuid("round_id").notNull(),
     scoreHundredths: integer("score_hundredths").notNull(),
+    maxScoreHundredths: integer("max_score_hundredths").notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.evaluationId, table.criterionId] }),
@@ -322,9 +349,20 @@ export const criterionScores = pgTable(
       foreignColumns: [evaluations.roundId, evaluations.id],
     }).onDelete("restrict"),
     foreignKey({
-      columns: [table.roundId, table.criterionId],
-      foreignColumns: [criteria.roundId, criteria.id],
-    }).onDelete("restrict"),
+      columns: [table.roundId, table.criterionId, table.maxScoreHundredths],
+      foreignColumns: [
+        criteria.roundId,
+        criteria.id,
+        criteria.maxScoreHundredths,
+      ],
+      name: "score_criterion_maximum_fk",
+    })
+      .onDelete("restrict")
+      .onUpdate("restrict"),
     check("score_nonnegative", sql`${table.scoreHundredths} >= 0`),
+    check(
+      "score_within_maximum",
+      sql`${table.scoreHundredths} <= ${table.maxScoreHundredths}`,
+    ),
   ],
 );

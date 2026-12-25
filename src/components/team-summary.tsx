@@ -94,6 +94,15 @@ function AssetForm({
                 "UPLOAD_INVALID",
                 `Choose an image up to ${MAX_IMAGE_LABEL}.`,
               );
+            if (
+              file instanceof File &&
+              !["image/jpeg", "image/png", "image/webp"].includes(file.type)
+            )
+              throw new ClientApiError(
+                415,
+                "UPLOAD_INVALID",
+                "Use a JPEG, PNG or WebP image.",
+              );
             return api(`/api/teams/me/${kind}`, { method: "POST", body: form });
           })
         )
@@ -113,6 +122,12 @@ function AssetForm({
         </label>
         <button>Upload</button>
       </fieldset>
+      {disabled && (
+        <p>
+          Payment evidence is awaiting review or has been verified. Replacement
+          is available after rejection.
+        </p>
+      )}
       <Feedback {...mutation} />
     </form>
   );

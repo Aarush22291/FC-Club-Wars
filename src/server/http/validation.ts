@@ -58,6 +58,8 @@ export async function readJson<T extends z.ZodType>(
   request: Request,
   schema: T,
 ): Promise<z.output<T>> {
+  if (mediaType(request) !== "application/json")
+    throw new ApiError(415, "VALIDATION_ERROR", "Use application/json.");
   const bytes = await readBoundedBody(request, 1024 * 1024);
   let input: unknown;
   try {
@@ -66,4 +68,26 @@ export async function readJson<T extends z.ZodType>(
     throw new ApiError(400, "VALIDATION_ERROR", "Malformed JSON request.");
   }
   return validate(schema, input);
+}
+
+export function mediaType(request: Request): string {
+  return (request.headers.get("content-type") ?? "")
+    .split(";", 1)[0]
+    .trim()
+    .toLowerCase();
+}
+
+export function readQuery(request: Request, ...allowed: string[]) {
+  const query = new URL(request.url).searchParams;
+  const seen = new Set<string>();
+  for (const key of query.keys()) {
+    if (!allowed.includes(key) || seen.has(key))
+      throw new ApiError(
+        422,
+        "VALIDATION_ERROR",
+        "Unknown or repeated query parameter.",
+      );
+    seen.add(key);
+  }
+  return query;
 }

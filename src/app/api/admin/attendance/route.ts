@@ -11,7 +11,7 @@ import { listAttendance, markAttendance } from "@/server/services/attendance";
 
 export const GET = protectedRoute("ADMIN", async (request, _params, actor) => {
   const query = new URL(request.url).searchParams;
-  const page = readListPage(request);
+  const page = readListPage(request, "day", "teamId");
   return jsonPage(
     await listAttendance(
       actor,

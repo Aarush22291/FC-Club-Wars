@@ -1,5 +1,7 @@
 "use client";
 
+import { useConfirmation } from "@/components/confirmation";
+
 import { useState, useRef } from "react";
 import type { AttendanceTeam, Day, TeamSummary } from "@/contracts/models";
 import {
@@ -15,11 +17,12 @@ export function AttendancePage({
 }: {
   initial?: { teams: TeamSummary[]; attendance: AttendanceTeam[] };
 }) {
+  const confirm = useConfirmation();
   const dirty = useRef(new Set<string>());
-  const choose = (change: () => void) => {
+  const choose = async (change: () => void) => {
     if (
       dirty.current.size &&
-      !window.confirm("Discard unsaved attendance marks?")
+      !(await confirm("Discard unsaved attendance marks?"))
     )
       return;
     dirty.current.clear();
@@ -65,7 +68,10 @@ export function AttendancePage({
       <select
         id="attendance-club"
         value={teamId}
-        onChange={(event) => choose(() => setTeamId(event.target.value))}
+        onChange={(event) => {
+          const next = event.target.value;
+          void choose(() => setTeamId(next));
+        }}
       >
         <option value="">All clubs</option>
         {teams.data?.map((team) => (

@@ -333,7 +333,10 @@ async function main() {
     console.log(
       "Live assignment, scoring edits and published leaderboard passed.",
     );
-    if (process.env.SMOKE_BROWSER === "1") {
+    if (
+      process.env.SMOKE_BROWSER === "1" ||
+      process.argv.includes("--browser")
+    ) {
       const { smokeUi } = await import("./smoke-ui");
       await smokeUi({
         origin,

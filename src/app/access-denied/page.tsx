@@ -4,6 +4,7 @@ import { getIdentity } from "@/server/auth/session";
 import { getDb } from "@/db";
 import { appUsers } from "@/db/schema";
 import { eq } from "drizzle-orm";
+export const metadata = { title: "Access unavailable" };
 
 export default async function AccessDenied() {
   const identity = await getIdentity(true);
@@ -14,7 +15,7 @@ export default async function AccessDenied() {
         .where(eq(appUsers.id, identity.id))
     : [];
   return (
-    <>
+    <main id="main-content" tabIndex={-1}>
       <h1>Access unavailable</h1>
       <p>
         Your Club Wars access is unavailable. Contact an organizer if your
@@ -26,6 +27,6 @@ export default async function AccessDenied() {
         </p>
       )}
       {identity ? <SignOut /> : <Link href="/login">Sign in</Link>}
-    </>
+    </main>
   );
 }

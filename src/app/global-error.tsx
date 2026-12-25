@@ -5,7 +5,9 @@ export default function GlobalError({ retry }: { retry: () => void }) {
       <body>
         <main role="alert">
           <h1>Application unavailable</h1>
-          <button onClick={retry}>Try again</button>
+          <button type="button" onClick={retry}>
+            Try again
+          </button>
         </main>
       </body>
     </html>

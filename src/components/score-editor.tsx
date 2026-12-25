@@ -1,8 +1,11 @@
 "use client";
 
+import { useConfirmation } from "@/components/confirmation";
+
 import { useState, useRef } from "react";
+import Link from "next/link";
 import type { Evaluation, Round } from "@/contracts/models";
-import { api, jsonRequest } from "@/lib/api-client";
+import { api, ClientApiError, jsonRequest } from "@/lib/api-client";
 import { Feedback, FetchState, useApi, useMutation } from "./api-state";
 import type { JudgeInitial } from "./judge-dashboard";
 
@@ -13,6 +16,7 @@ export function ScoreEditor({
   teamId: string;
   initial?: JudgeInitial;
 }) {
+  const confirm = useConfirmation();
   const dirty = useRef(false);
   const [draftRevision, setDraftRevision] = useState(0);
   const source = useApi<JudgeInitial>(
@@ -32,7 +36,7 @@ export function ScoreEditor({
         onClick={async () => {
           if (
             dirty.current &&
-            !window.confirm("Discard unsaved scoring changes?")
+            !(await confirm("Discard unsaved scoring changes?"))
           )
             return;
           dirty.current = false;
@@ -43,7 +47,12 @@ export function ScoreEditor({
         Refresh round and assignments
       </button>
       <FetchState {...source} onRetry={source.refresh}>
-        {source.data && !team && <p>This team is not assigned to you.</p>}
+        {source.data && !team && (
+          <p>
+            This team is not assigned to you.{" "}
+            <Link href="/judge">Return to assigned teams</Link>
+          </p>
+        )}
         {source.data && !round && <p>No active round.</p>}
         {round && team && (
           <ScoreEditorSession
@@ -129,9 +138,19 @@ function ScoreForm({
         onSubmit={async (event) => {
           event.preventDefault();
           if (
-            await mutation.run(() =>
-              api(
-                `/api/judge/evaluations/${teamId}/${round.id}`,
+            await mutation.run(() => {
+              if (
+                round.criteria.some(
+                  (criterion) => !scores[criterion.id]?.trim(),
+                )
+              )
+                throw new ClientApiError(
+                  422,
+                  "VALIDATION_ERROR",
+                  "Enter a score for every criterion.",
+                );
+              return api(
+                `/api/judge/evaluations/${encodeURIComponent(teamId)}/${encodeURIComponent(round.id)}`,
                 jsonRequest("PUT", {
                   scores: round.criteria.map((criterion) => ({
                     criterionId: criterion.id,
@@ -139,8 +158,8 @@ function ScoreForm({
                   })),
                   ...(saved ? { version: saved.version } : {}),
                 }),
-              ),
-            )
+              );
+            })
           )
             onDirty(false);
         }}

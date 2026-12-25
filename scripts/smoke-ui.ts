@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { chromium, type Page } from "playwright";
-import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
 
 type Credentials = { email: string; password: string };
@@ -46,7 +45,10 @@ export async function smokeUi(input: {
   teamId: string;
   roundCount: number;
 }) {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await chromium.launch({
+    channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+    headless: true,
+  });
   const errors: string[] = [];
   try {
     const pages = await Promise.all(
@@ -60,14 +62,9 @@ export async function smokeUi(input: {
       page.on("pageerror", (error) => errors.push(error.name));
     const [rep, admin, judge, publicBoard] = pages;
     await signIn(rep, input.origin, input.rep, "Team dashboard");
-    await rep.route("**/api/teams/me", async (route) => {
-      await delay(700);
-      await route.continue();
-    });
     await rep.getByRole("link", { name: "Roster", exact: true }).click();
     await rep.getByRole("heading", { name: "Team roster" }).waitFor();
     await rep.getByText("5/8 members").waitFor();
-    await rep.unroute("**/api/teams/me");
     await rep.getByRole("button", { name: "Day 2", exact: true }).click();
     await rep.getByText("4/8 members").waitFor();
     await verifyMobile(rep);
@@ -171,8 +168,11 @@ export async function smokeUi(input: {
       .getByRole("link", { name: "Leaderboard", exact: true })
       .click();
     await admin.getByRole("heading", { name: "Visibility: Public" }).waitFor();
-    admin.once("dialog", (dialog) => void dialog.accept());
     await admin.getByRole("button", { name: "Hide leaderboard" }).click();
+    await admin
+      .getByRole("dialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
     await publicBoard
       .getByText("Leaderboard not available.", { exact: true })
       .waitFor({ timeout: 10_000 });
