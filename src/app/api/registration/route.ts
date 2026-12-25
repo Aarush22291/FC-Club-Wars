@@ -5,5 +5,8 @@ import { readJson } from "@/server/http/validation";
 import { register } from "@/server/services/registration";
 
 export const POST = route(async (request) =>
-  jsonData(await register(await readJson(request, registrationSchema)), 201),
+  jsonData(
+    await register(await readJson(request, registrationSchema), request),
+    201,
+  ),
 );

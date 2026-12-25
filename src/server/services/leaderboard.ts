@@ -1,6 +1,7 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import type { Me } from "@/contracts/models";
+import type { LeaderboardEntry, Me } from "@/contracts/models";
 import { getDb } from "@/db";
 import { eventSettings } from "@/db/schema";
 import { ApiError } from "@/server/http/errors";
@@ -30,8 +31,55 @@ export async function setLeaderboardVisibility(actor: Me, visible: boolean) {
   });
 }
 
-export async function getLeaderboard(actor?: Me) {
+type Board = {
+  public: boolean;
+  entries: LeaderboardEntry[];
+  updatedAt: string | null;
+};
+type CachedBoard = { snapshot: string; data: Board; etag: string };
+let cached: CachedBoard | undefined;
+const pending = new Map<string, Promise<CachedBoard>>();
+
+function privateBoardError() {
+  return new ApiError(403, "LEADERBOARD_PRIVATE", "Leaderboard not available.");
+}
+
+// PostgreSQL's MVCC snapshot identifies the visible committed transactions.
+// Recheck visibility and admin access for EVERY caller, even a cache hit.
+// A changed snapshot (including another process's writes) invalidates the cache.
+export async function getLeaderboard(actor?: Me): Promise<CachedBoard> {
+  const {
+    rows: [access],
+  } = await getDb().execute<{
+    snapshot: string;
+    allowed: boolean;
+  }>(sql`
+    select pg_current_snapshot()::text as snapshot,
+      coalesce((select leaderboard_public from event_settings where id = 1), false)
+      or exists (select 1 from app_users where id = ${actor?.id ?? null}
+        and role = 'ADMIN' and is_active) as allowed
+  `);
+  if (!access.allowed) throw privateBoardError();
+  if (cached?.snapshot === access.snapshot) return cached;
+
+  // Scope in-flight work to the same access context. A public requester must
+  // never share a private computation if visibility changes during a read.
+  const key = JSON.stringify([access.snapshot, actor?.id ?? null]);
+  const existing = pending.get(key);
+  if (existing) return existing;
+  const load = buildLeaderboard(actor)
+    .then((board) => {
+      cached = board;
+      return board;
+    })
+    .finally(() => pending.delete(key));
+  pending.set(key, load);
+  return load;
+}
+
+async function buildLeaderboard(actor?: Me): Promise<CachedBoard> {
   type Snapshot = {
+    snapshot: string;
     public: boolean;
     allowed: boolean;
     teams: { id: string; name: string; logoKey: string | null }[];
@@ -40,7 +88,7 @@ export async function getLeaderboard(actor?: Me) {
     updatedAt: Date | string | null;
   };
   // One statement provides a consistent committed snapshot, and its visibility gate runs
-  // before selecting clubs or evaluation data. Avoid extra DB network round trips for polling.
+  // before selecting clubs or evaluation data, including after a cache miss.
   const result = await getDb().execute<Snapshot>(sql`
     with settings as (
       select coalesce((select leaderboard_public from event_settings where id = 1), false) as public,
@@ -61,7 +109,7 @@ export async function getLeaderboard(actor?: Me) {
       from evaluations e join criterion_scores c on c.evaluation_id = e.id join eligible t on t.id = e.team_id
       group by e.id, e.team_id, e.round_id
     )
-    select a.public, a.allowed,
+    select pg_current_snapshot()::text as snapshot, a.public, a.allowed,
       coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'logoKey', logo_key)) from eligible), '[]'::jsonb) as teams,
       coalesce((select jsonb_agg(jsonb_build_object('id', id, 'maxScoreHundredths', max_score)) from maximums), '[]'::jsonb) as maximums,
       coalesce((select jsonb_agg(jsonb_build_object('teamId', team_id, 'roundId', round_id, 'scoreHundredths', score)) from totals), '[]'::jsonb) as totals,
@@ -69,12 +117,7 @@ export async function getLeaderboard(actor?: Me) {
     from access a
   `);
   const snapshot = result.rows[0];
-  if (!snapshot.allowed)
-    throw new ApiError(
-      403,
-      "LEADERBOARD_PRIVATE",
-      "Leaderboard not available.",
-    );
+  if (!snapshot.allowed) throw privateBoardError();
   const entries = rankTeams(
     snapshot.teams.map((team) => ({
       id: team.id,
@@ -84,11 +127,14 @@ export async function getLeaderboard(actor?: Me) {
     snapshot.maximums,
     snapshot.totals,
   );
-  return {
+  const data = {
     public: snapshot.public,
     entries,
     updatedAt: snapshot.updatedAt
       ? new Date(snapshot.updatedAt).toISOString()
       : null,
   };
+  const etag =
+    '"' + createHash("sha256").update(JSON.stringify(data)).digest("hex") + '"';
+  return { snapshot: snapshot.snapshot, data, etag };
 }

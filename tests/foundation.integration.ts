@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:https";
-import { createServer as createObjectServer } from "node:http";
+import {
+  createServer as createObjectServer,
+  request as httpRequest,
+} from "node:http";
 import { createServer as createPortServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,10 +68,42 @@ test(
     );
 
     // Only the identity provider is stubbed. The production Next route, provider SDK, and DB are real.
+    let signupRequests = 0;
+    let authProxyRequests = 0;
     const provider = createServer(
       { key: readFileSync(key), cert: readFileSync(certificate) },
-      (request, response) => {
+      async (request, response) => {
         const url = new URL(request.url!, "https://localhost");
+        if (url.pathname.endsWith("/sign-up/email")) {
+          signupRequests++;
+          const chunks: Buffer[] = [];
+          for await (const chunk of request) chunks.push(Buffer.from(chunk));
+          const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          const status = input.email.startsWith("outage")
+            ? 503
+            : input.email.startsWith("provider-limit")
+              ? 429
+              : 400;
+          response
+            .writeHead(status, { "Content-Type": "application/json" })
+            .end(
+              JSON.stringify({
+                code: status === 400 ? "INVALID_PASSWORD" : "PROVIDER_FAILURE",
+                message: "Synthetic upstream failure",
+              }),
+            );
+          return;
+        }
+        if (
+          url.pathname.endsWith("/sign-in/email") ||
+          url.pathname.endsWith("/sign-out")
+        ) {
+          authProxyRequests++;
+          response
+            .writeHead(200, { "Content-Type": "application/json" })
+            .end(JSON.stringify({ success: true }));
+          return;
+        }
         if (
           !url.pathname.endsWith("/get-session") ||
           url.searchParams.get("disableCookieCache") !== "true"
@@ -97,8 +133,12 @@ test(
                 },
               }
             : null;
+        // Simulate a provider that renews/clears the session cookie on read.
         response
-          .writeHead(200, { "Content-Type": "application/json" })
+          .writeHead(200, {
+            "Content-Type": "application/json",
+            "Set-Cookie": `__Secure-neon-auth.session_token=${result ? id : ""}; Path=/; Secure; HttpOnly`,
+          })
           .end(JSON.stringify(result));
       },
     );
@@ -123,6 +163,7 @@ test(
       } else response.writeHead(404).end();
     });
     let app: ReturnType<typeof spawn> | undefined;
+    let browserProxy: ReturnType<typeof createServer> | undefined;
     try {
       await new Promise<void>((resolve) =>
         provider.listen(0, "127.0.0.1", resolve),
@@ -142,7 +183,39 @@ test(
       );
 
       const baseUrl = `http://127.0.0.1:${port}`;
-      const appOrigin = `https://127.0.0.1:${port}`;
+      let appOrigin = `https://127.0.0.1:${port}`;
+      if (process.env.TEST_BROWSER === "1") {
+        // A loopback TLS ingress lets Chrome exercise actual secure cookies and
+        // real Origin headers against the built production server.
+        browserProxy = createServer(
+          { key: readFileSync(key), cert: readFileSync(certificate) },
+          (incoming, outgoing) => {
+            const upstream = httpRequest(
+              `${baseUrl}${incoming.url}`,
+              {
+                method: incoming.method,
+                headers: { ...incoming.headers, "x-forwarded-proto": "https" },
+              },
+              (response) => {
+                outgoing.writeHead(
+                  response.statusCode ?? 502,
+                  response.headers,
+                );
+                response.pipe(outgoing);
+              },
+            );
+            upstream.on("error", () => {
+              if (!outgoing.headersSent) outgoing.writeHead(502);
+              outgoing.end();
+            });
+            incoming.pipe(upstream);
+          },
+        );
+        await new Promise<void>((resolve) =>
+          browserProxy!.listen(0, "127.0.0.1", resolve),
+        );
+        appOrigin = `https://127.0.0.1:${(browserProxy.address() as AddressInfo).port}`;
+      }
       app = spawn(
         process.execPath,
         [
@@ -167,6 +240,7 @@ test(
             AWS_ACCESS_KEY_ID: "synthetic-access-key",
             AWS_SECRET_ACCESS_KEY: "synthetic-secret",
             STORAGE_BUCKET: "fixture-private",
+            REGISTRATION_CLIENT_IP_HEADER: "x-test-ingress-ip",
           },
           stdio: "ignore",
         },
@@ -237,6 +311,138 @@ test(
       });
       assert.equal(crossOrigin.status, 403);
 
+      // Public proxy permits only the SDK operations used by the app.
+      const authPost = (path: string, body: unknown) =>
+        fetch(`${baseUrl}/api/auth/${path}`, {
+          method: "POST",
+          headers: { Origin: appOrigin, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      assert.equal(
+        (await authPost("sign-up/email", { email: "blocked@example.invalid" }))
+          .status,
+        404,
+      );
+      assert.equal((await authPost("admin/create-user", {})).status, 404);
+      assert.equal(signupRequests, 0);
+      assert.equal(
+        (
+          await authPost("sign-in/email", {
+            email: "demo@example.invalid",
+            password: "fixture-password",
+          })
+        ).status,
+        200,
+      );
+      assert.equal(authProxyRequests, 1);
+      assert.equal(
+        (await authPost("sign-in/email", { padding: "x".repeat(65_536) }))
+          .status,
+        413,
+      );
+      const chunked = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(40_000));
+          controller.enqueue(new Uint8Array(40_000));
+          controller.close();
+        },
+      });
+      const chunkedRequest: RequestInit & { duplex: "half" } = {
+        method: "POST",
+        headers: { Origin: appOrigin, "Content-Type": "application/json" },
+        body: chunked,
+        duplex: "half",
+      };
+      assert.equal(
+        (await fetch(`${baseUrl}/api/auth/sign-in/email`, chunkedRequest))
+          .status,
+        413,
+      );
+      assert.equal(authProxyRequests, 1);
+
+      // The old global and email buckets cannot block signed-in recovery.
+      const windowStart = new Date(Math.floor(Date.now() / 600_000) * 600_000);
+      await pool.query(
+        "INSERT INTO registration_limits(key, window_start, count) VALUES ($1,$2,999),($3,$2,999)",
+        [
+          "global",
+          windowStart,
+          createHash("sha256").update("demo@example.invalid").digest("hex"),
+        ],
+      );
+      const register = (
+        email: string,
+        ip = "192.0.2.1",
+        password: string | undefined = "fixture-password",
+      ) =>
+        fetch(`${baseUrl}/api/registration`, {
+          method: "POST",
+          headers: {
+            Origin: appOrigin,
+            "Content-Type": "application/json",
+            "x-test-ingress-ip": ip,
+          },
+          body: JSON.stringify({
+            clubName: "Synthetic limit test",
+            repName: "Example",
+            email,
+            ...(password ? { password } : {}),
+          }),
+        });
+      const getError = async (
+        response: Response,
+        status: number,
+        code: string,
+      ) => {
+        assert.equal(response.status, status);
+        assert.equal((await response.json()).error.code, code);
+      };
+      await getError(
+        await register("outage@example.invalid"),
+        503,
+        "INTERNAL_ERROR",
+      );
+      await getError(
+        await register("provider-limit@example.invalid"),
+        429,
+        "RATE_LIMITED",
+      );
+      await getError(
+        await register("weak@example.invalid"),
+        422,
+        "VALIDATION_ERROR",
+      );
+      await getError(
+        await register("weak@example.invalid", "192.0.2.1", ""),
+        422,
+        "VALIDATION_ERROR",
+      );
+      assert.equal(signupRequests, 3);
+      const ipHash = createHash("sha256").update("192.0.2.10").digest("hex");
+      await pool.query(
+        "INSERT INTO registration_limits(key, window_start, count) VALUES ($1,$2,30)",
+        [`ip:${ipHash}`, windowStart],
+      );
+      await getError(
+        await register("unused@example.invalid", "192.0.2.10"),
+        429,
+        "RATE_LIMITED",
+      );
+      assert.equal(signupRequests, 3);
+      await getError(
+        await register("demo@example.invalid"),
+        429,
+        "RATE_LIMITED",
+      );
+      assert.equal(signupRequests, 3);
+      await getError(
+        await register("missing-ip@example.invalid", "not-an-address"),
+        503,
+        "INTERNAL_ERROR",
+      );
+      assert.equal(signupRequests, 3);
+      // Integration exercise below registers this signed-in rep despite those buckets.
+
       // A still-valid provider session loses app access immediately when its DB role is revoked.
       await pool.query("UPDATE app_users SET is_active = false WHERE id = $1", [
         "fixture-judge",
@@ -261,9 +467,10 @@ test(
       await pool.query(
         "INSERT INTO app_users (id, role) VALUES ('fixture-other-judge', 'JUDGE') ON CONFLICT DO NOTHING",
       );
-      await exerciseEventRoutes(baseUrl, appOrigin, objects);
+      await exerciseEventRoutes(baseUrl, appOrigin, objects, pool);
     } finally {
       app?.kill();
+      browserProxy?.close();
       provider.close();
       objectServer.close();
       await pool.end();

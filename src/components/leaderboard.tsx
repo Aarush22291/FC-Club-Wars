@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
-import Image from "next/image";
+import { useEffect, useRef } from "react";
+import { ClubLogo } from "./club-logo";
 import type { LeaderboardEntry } from "@/contracts/models";
 import { api, ClientApiError, jsonRequest } from "@/lib/api-client";
 import { FetchState, Feedback, useApi, useMutation } from "./api-state";
@@ -12,38 +12,73 @@ type Board = {
   updatedAt: string | null;
 };
 
+function isTransient(error: Error) {
+  return (
+    error instanceof ClientApiError &&
+    (error.status === 0 || error.status === 429 || error.status >= 500)
+  );
+}
+
 export function Leaderboard({ admin = false }: { admin?: boolean }) {
-  const source = useApi<Board>("/api/leaderboard");
+  const source = useApi<Board>("/api/leaderboard", isTransient);
   const mutation = useMutation(source.refresh);
-  const visible = source.data?.public;
-  const { loading, refresh } = source;
-  useEffect(() => {
-    if (loading || (!visible && !admin)) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [visible, admin, loading, refresh]);
-  if (
+  const failures = useRef(0);
+  const privateBoard =
     !admin &&
     source.error instanceof ClientApiError &&
-    source.error.code === "LEADERBOARD_PRIVATE"
-  )
+    source.error.code === "LEADERBOARD_PRIVATE";
+  const retryable = !source.error || isTransient(source.error);
+  const { loading, refresh, error } = source;
+
+  useEffect(() => {
+    if (loading || privateBoard || !retryable) return;
+    failures.current = error ? failures.current + 1 : 0;
+    const delay = Math.min(30_000, 1000 * 2 ** Math.min(failures.current, 5));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    function visibilityChanged() {
+      if (timer) clearTimeout(timer);
+      if (document.visibilityState === "visible") refresh();
+    }
+    if (document.visibilityState === "visible")
+      timer = setTimeout(refresh, delay);
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibilityChanged);
+    };
+  }, [loading, privateBoard, retryable, error, refresh]);
+
+  if (privateBoard)
     return (
       <>
         <p>Leaderboard not available.</p>
-        <button onClick={source.refresh}>Check availability</button>
+        <button onClick={refresh} disabled={loading}>
+          Check availability
+        </button>
       </>
     );
+
+  const transientError = !!error && isTransient(error);
+  const stale = transientError && !!source.data;
   return (
-    <FetchState {...source} onRetry={source.refresh}>
+    <FetchState
+      loading={loading && !source.data && !error}
+      error={stale ? null : error}
+      onRetry={refresh}
+    >
+      {stale && (
+        <p role="status" className="notice">
+          Could not refresh. Showing the last received standings while retrying.
+        </p>
+      )}
       {source.data && (
         <>
           {admin && (
             <section>
               <h2>Visibility: {source.data.public ? "Public" : "Private"}</h2>
               <button
-                disabled={mutation.pending}
+                disabled={mutation.pending || stale || loading}
                 onClick={() => {
                   if (
                     window.confirm(
@@ -91,14 +126,7 @@ export function Leaderboard({ admin = false }: { admin?: boolean }) {
                       <td>{entry.rank}</td>
                       <td>
                         {entry.logoUrl && (
-                          <Image
-                            src={entry.logoUrl}
-                            alt=""
-                            width={36}
-                            height={36}
-                            unoptimized
-                            className="logo"
-                          />
+                          <ClubLogo src={entry.logoUrl} alt="" size={36} />
                         )}{" "}
                         {entry.name}
                       </td>

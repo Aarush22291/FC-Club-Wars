@@ -73,7 +73,7 @@ export async function submitEvaluation(
 ) {
   requireRole(actor, "JUDGE");
   return getDb().transaction(async (tx) => {
-    await lockEvent(tx, actor);
+    await lockEvent(tx, actor, "share");
     const [round] = await tx
       .select()
       .from(rounds)
@@ -103,7 +103,7 @@ export async function submitEvaluation(
       .select()
       .from(teams)
       .where(eq(teams.id, teamId))
-      .for("share");
+      .for("update");
     if (!team || team.archivedAt || team.approvalStatus !== "APPROVED")
       throw new ApiError(
         403,
@@ -155,15 +155,13 @@ export async function submitEvaluation(
         .values({ judgeId: actor.id, teamId, roundId })
         .returning();
     }
-    await tx
-      .insert(criterionScores)
-      .values(
-        scores.map((score) => ({
-          ...score,
-          evaluationId: evaluation.id,
-          roundId,
-        })),
-      );
+    await tx.insert(criterionScores).values(
+      scores.map((score) => ({
+        ...score,
+        evaluationId: evaluation.id,
+        roundId,
+      })),
+    );
     return (await evaluationDtos(tx, [evaluation]))[0];
   });
 }

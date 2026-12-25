@@ -5,24 +5,39 @@ import type { Day, Member, TeamDetail } from "@/contracts/models";
 import { api, jsonRequest } from "@/lib/api-client";
 import { Feedback, FetchState, useApi, useMutation } from "./api-state";
 
-export function TeamRoster({
+export function TeamRoster({ endpoint }: { endpoint: string }) {
+  const source = useApi<TeamDetail>(endpoint);
+  return (
+    <FetchState {...source} onRetry={source.refresh}>
+      {source.data && (
+        <TeamRosterEditor
+          endpoint={endpoint}
+          team={source.data}
+          loading={source.loading}
+          refresh={source.refresh}
+        />
+      )}
+    </FetchState>
+  );
+}
+
+export function TeamRosterEditor({
   endpoint,
+  team,
+  loading,
+  refresh,
   admin = false,
-  onChange,
 }: {
   endpoint: string;
+  team: TeamDetail;
+  loading: boolean;
+  refresh: () => void;
   admin?: boolean;
-  onChange?: () => void;
 }) {
-  const source = useApi<TeamDetail>(endpoint);
-  const mutation = useMutation(() => {
-    source.refresh();
-    onChange?.();
-  });
+  const mutation = useMutation(refresh);
   const [day, setDay] = useState<Day>(1);
-  const team = source.data;
-  const roster = team?.rosters.find((row) => row.day === day);
-  const disabled = mutation.pending || source.loading;
+  const roster = team.rosters.find((row) => row.day === day);
+  const disabled = mutation.pending || loading;
   const dayEditDisabled =
     disabled || (!admin && Boolean(roster?.attendanceLocked));
   const memberInput = (form: FormData, name: string) =>
@@ -31,8 +46,8 @@ export function TeamRoster({
       : { name: form.get(name) };
 
   return (
-    <FetchState {...source} onRetry={source.refresh}>
-      {team && roster && (
+    <>
+      {roster && (
         <>
           <section>
             <h2>Constant members</h2>
@@ -237,12 +252,12 @@ export function TeamRoster({
             </section>
           )}
           <Feedback {...mutation} />
-          <button onClick={source.refresh} disabled={source.loading}>
+          <button onClick={refresh} disabled={loading}>
             Reload roster
           </button>
         </>
       )}
-    </FetchState>
+    </>
   );
 }
 

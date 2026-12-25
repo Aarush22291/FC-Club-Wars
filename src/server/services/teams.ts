@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type {
   Approval,
@@ -30,7 +31,12 @@ type MemberInput = z.infer<typeof memberInputSchema>;
 type RosterRow = Member & { day: number };
 
 export function logoUrl(team: Pick<TeamRow, "id" | "logoKey">) {
-  return team.logoKey ? `/api/teams/${team.id}/logo` : null;
+  if (!team.logoKey) return null;
+  const revision = createHash("sha256")
+    .update(team.logoKey)
+    .digest("hex")
+    .slice(0, 24);
+  return `/api/teams/${team.id}/logo?v=${revision}`;
 }
 
 async function summaries(db: Reader, rows: TeamRow[]): Promise<TeamSummary[]> {

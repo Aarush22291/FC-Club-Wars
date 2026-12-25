@@ -10,7 +10,10 @@ import {
 import Link from "next/link";
 import { api, ClientApiError } from "@/lib/api-client";
 
-export function useApi<T>(path: string | null) {
+export function useApi<T>(
+  path: string | null,
+  retainOnError?: (error: Error) => boolean,
+) {
   const [result, setResult] = useState<{
     path: string;
     revision: number;
@@ -30,15 +33,24 @@ export function useApi<T>(path: string | null) {
       })
       .catch((failure: Error) => {
         if (!controller.signal.aborted)
-          setResult({ path, revision, data: null, error: failure });
+          setResult((previous) => ({
+            path,
+            revision,
+            data:
+              previous?.path === path && retainOnError?.(failure)
+                ? previous.data
+                : null,
+            error: failure,
+          }));
       });
     return () => controller.abort();
-  }, [path, revision]);
+  }, [path, revision, retainOnError]);
   const current = result?.path === path ? result : null;
   const loading = Boolean(path && current?.revision !== revision);
   const data = current?.data ?? null;
-  const error = loading ? null : (current?.error ?? null);
-  return { data, error, loading, refresh };
+  const error = loading && !retainOnError ? null : (current?.error ?? null);
+  const refreshing = loading && current !== null;
+  return { data, error, loading, refreshing, refresh };
 }
 
 export function useMutation(onSuccess?: () => void) {

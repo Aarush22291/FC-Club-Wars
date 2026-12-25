@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import type { TeamDetail } from "@/contracts/models";
 import { api, jsonRequest } from "@/lib/api-client";
 import { Feedback, FetchState, useApi, useMutation } from "./api-state";
-import { TeamRoster } from "./team-roster";
+import { TeamRosterEditor } from "./team-roster";
 
 export function AdminTeam({ teamId }: { teamId: string }) {
   const endpoint = `/api/admin/teams/${teamId}`;
@@ -42,7 +42,9 @@ export function AdminTeam({ teamId }: { teamId: string }) {
                 Club name
                 <input name="name" defaultValue={source.data.name} required />
               </label>
-              <button disabled={mutation.pending}>Save club name</button>
+              <button disabled={mutation.pending || source.loading}>
+                Save club name
+              </button>
             </form>
             <form
               onSubmit={async (event) => {
@@ -72,10 +74,12 @@ export function AdminTeam({ teamId }: { teamId: string }) {
                 Reason
                 <input name="reason" maxLength={500} />
               </label>
-              <button disabled={mutation.pending}>Save approval</button>
+              <button disabled={mutation.pending || source.loading}>
+                Save approval
+              </button>
             </form>
             <button
-              disabled={mutation.pending}
+              disabled={mutation.pending || source.loading}
               onClick={async () => {
                 if (
                   window.confirm(
@@ -95,15 +99,16 @@ export function AdminTeam({ teamId }: { teamId: string }) {
             <Feedback {...mutation} />
           </section>
         )}
+        {source.data && (
+          <TeamRosterEditor
+            endpoint={endpoint}
+            team={source.data}
+            loading={source.loading || mutation.pending}
+            refresh={source.refresh}
+            admin
+          />
+        )}
       </FetchState>
-      {source.data && (
-        <TeamRoster
-          key={source.data.version}
-          endpoint={endpoint}
-          admin
-          onChange={source.refresh}
-        />
-      )}
     </>
   );
 }

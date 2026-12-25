@@ -73,7 +73,7 @@ Consider `POST /api/teams/me/roster/variable` in [route.ts](../src/app/api/teams
 5. The service resolves or creates a same-team member, changes roster rows and increments the team version. It returns a projected `DayRoster`.
 6. `jsonData` sends the DTO inside `{ data: … }` with HTTP 201 and no-store. Exceptions caught by the wrapper become the documented error envelope.
 
-Reads may use repeatable-read, read-only transactions when assembling multiple related rows (team details, rounds, attendance, evaluation history). The leaderboard uses one SQL statement for a consistent committed snapshot. Auth provider routes, binary downloads and HTTP 204 responses have their own response formats.
+Reads may use repeatable-read, read-only transactions when assembling multiple related rows (team details, rounds, attendance, evaluation history). The leaderboard first checks visibility and current admin access against a PostgreSQL MVCC snapshot, then reuses a matching in-process result or coalesces a fresh ranking query. Auth provider routes, binary downloads and HTTP 204 responses have their own response formats.
 
 ## Architectural choices and rationale
 
@@ -81,10 +81,10 @@ Reads may use repeatable-read, read-only transactions when assembling multiple r
 - **Separate identity from access.** A valid provider account can exist before a Club Wars registration. Provisioning, revocation and approval are represented in the application database and can be rechecked on every request.
 - **DTO projection.** The contracts contain only data required by callers, shielding clients from physical database columns, object keys, provider internals and credentials. Deliberate DTO changes require consumer review.
 - **Layered validation.** Zod covers transport shape, services enforce cross-row business rules, and PostgreSQL constraints cover relational integrity. UI affordances help users but enforcement lives at the server.
-- **Locks and optimistic versions.** [access.ts](../src/server/services/access.ts) centralizes row locking and version checks. A team row serializes roster, approval, payment and attendance changes. A singleton event row serializes round, assignment, scoring and visibility mutations. This keeps cross-resource checks coherent at the cost of serialized event writes.
+- **Locks and optimistic versions.** [access.ts](../src/server/services/access.ts) centralizes row locking and version checks. A team row serializes roster, approval, payment and attendance changes. Round, assignment and visibility changes take an exclusive lock on the seeded singleton event row. Score submissions take a shared event lock and an exclusive target-team lock, allowing independent teams to score concurrently while preserving event consistency.
 - **Historical records.** Team archive, judge deactivation, retained member/evidence rows and attendance snapshots preserve event history. Current evaluations are replaced atomically rather than accumulated.
 - **Private media proxy.** Normalized WebP objects live in private storage. The service authorizes access and sends no-store binary responses. Storage and database operations span two systems, so cleanup checks database references after failure.
-- **Committed-data polling.** Leaderboard updates derive from persisted scores and one coherent query, with browser polling. Realtime transport and caching policy depend on agreed latency/load targets.
+- **Committed-data polling.** Leaderboard reads use snapshot-keyed caching, an uncached authorization gate, single-flight ranking computation and ETag support. Browser polling remains request-driven and retries transient errors with backoff. Realtime and audience capacity depend on staging load targets.
 - **Integer scores and exact ranks.** Hundredths in PostgreSQL and rational BigInt arithmetic in `rankTeams` avoid floating-point tie drift.
 
 These choices reflect the implementation and provisional development decisions recorded in the `club-wars-implementation-plan/06_DECISIONS.md`. See [database constraints](DATABASE.md), [authentication](AUTHENTICATION.md), [API contract](API_REFERENCE.md) and [contribution workflow](CONTRIBUTING.md) for extension patterns.

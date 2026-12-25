@@ -4,15 +4,15 @@ The implementation uses Neon Auth for identity and sessions and PostgreSQL for C
 
 ## Authentication path
 
-| Source                                                                        | Function                                                                                               |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| [src/lib/auth-client.ts](../src/lib/auth-client.ts)                           | Browser `createAuthClient()` from `@neon/auth/next`, same-origin provider API                          |
-| [src/server/auth/neon.ts](../src/server/auth/neon.ts)                         | Lazy server-only `getAuth()`, configured with HTTPS base URL, server cookie secret, silent logging     |
-| [src/app/api/auth/[...path]/route.ts](../src/app/api/auth/[...path]/route.ts) | Node dynamic catch-all forwards GET/POST/PUT/PATCH/DELETE and applies exact Origin checks and no-store |
-| [src/server/auth/session.ts](../src/server/auth/session.ts)                   | Retrieves identity and resolves live application account/team                                          |
-| [src/server/auth/policy.ts](../src/server/auth/policy.ts)                     | Role, approval, resource ownership and dashboard destination policy                                    |
-| [src/server/auth/pages.ts](../src/server/auth/pages.ts)                       | Server-rendered navigation guards                                                                      |
-| [src/server/auth/optional.ts](../src/server/auth/optional.ts)                 | Optional actor for conditional public content                                                          |
+| Source                                                                        | Function                                                                                                                                |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [src/lib/auth-client.ts](../src/lib/auth-client.ts)                           | Browser `createAuthClient()` from `@neon/auth/next`, same-origin provider API                                                           |
+| [src/server/auth/neon.ts](../src/server/auth/neon.ts)                         | Lazy server-only `getAuth()`, configured with HTTPS base URL, server cookie secret, silent logging                                      |
+| [src/app/api/auth/[...path]/route.ts](../src/app/api/auth/[...path]/route.ts) | Node dynamic catch-all allowlists GET get-session, POST sign-in/email, POST sign-out; bounds request bodies to 64 KiB and checks Origin |
+| [src/server/auth/session.ts](../src/server/auth/session.ts)                   | Retrieves identity and resolves live application account/team                                                                           |
+| [src/server/auth/policy.ts](../src/server/auth/policy.ts)                     | Role, approval, resource ownership and dashboard destination policy                                                                     |
+| [src/server/auth/pages.ts](../src/server/auth/pages.ts)                       | Server-rendered navigation guards                                                                                                       |
+| [src/server/auth/optional.ts](../src/server/auth/optional.ts)                 | Optional actor for conditional public content                                                                                           |
 
 The UI at [login/page.tsx](../src/app/login/page.tsx) calls `authClient.signIn.email({email,password})`, checks provider error and replaces the route with `/dashboard`. SDK-managed cookies identify the session. [SignOut](../src/components/sign-out.tsx) invokes `authClient.signOut()` and navigates back to login on success.
 
@@ -34,12 +34,14 @@ This is cookie-based server authentication. The app does not implement a browser
 | Private leaderboard preview                         | No                  | No                              | No                              | Yes                                     | No                                      |
 | Published leaderboard                               | Yes                 | Yes                             | Yes                             | Yes                                     | Yes                                     |
 
+Server-rendered page guards use the SDK server adapter with a read-only cookie context. They validate the session upstream without attempting response-cookie mutations during Server Component rendering. Route handlers and signup retain the mutable SDK context so cookies can be renewed.
+
 The role checks are exact equality. Admin access comes through explicitly administrative operations. Public/conditional logo access follows the board/ownership/assignment policy in the [API reference](API_REFERENCE.md).
 
 ## Registration and approval
 
 1. [register/page.tsx](../src/app/register/page.tsx) submits clubName, repName, email and optionally password to `POST /api/registration`.
-2. [registration.ts](../src/server/services/registration.ts) applies PostgreSQL rate limits of 500 global and 8 per hashed normalized email per fixed ten-minute window. A signed-in identity must use its own email. Anonymous signup requires a password and a usable token in the Neon signup result.
+2. [registration.ts](../src/server/services/registration.ts) applies PostgreSQL limits anonymous registration to eight attempts per hashed normalized email and 30 attempts per hashed trusted client IP per fixed ten-minute window. No global registration bucket is consulted. Signed-in recovery bypasses anonymous quotas. Production anonymous registration requires a trustworthy client IP from the deployment ingress; unconfigured local development uses the email quota. A signed-in identity must use its own email. Anonymous signup requires a password and a usable token in the Neon signup result.
 3. [registerTeam](../src/server/services/teams.ts) inserts a REP app account if none exists and creates its pending team atomically. Existing active REP and same nonarchived club name returns the current team id/status; different club or duplicate representative/name conflicts.
 4. If provider signup succeeds but app persistence fails or email verification is needed, the representative can sign in/complete provider verification and retry the app registration. This recovers the split-provider transaction. The registration endpoint does not grant a role from request fields.
 5. An admin reviews the latest team version through the approval endpoint. The service records status, optional reason, reviewer and time. The role remains REP; an approved team enables functions that require it.

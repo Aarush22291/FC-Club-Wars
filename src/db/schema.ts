@@ -73,7 +73,10 @@ export const teams = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [uniqueIndex("teams_name_unique").on(sql`lower(${table.name})`)],
+  (table) => [
+    uniqueIndex("teams_name_unique").on(sql`lower(${table.name})`),
+    index("teams_updated_at").on(table.updatedAt),
+  ],
 );
 
 export const members = pgTable(
@@ -197,6 +200,7 @@ export const rounds = pgTable(
   },
   (table) => [
     uniqueIndex("round_order_unique").on(table.order),
+    index("rounds_updated_at").on(table.updatedAt),
     uniqueIndex("only_one_active_round")
       .on(table.isActive)
       .where(sql`${table.isActive} = true`),
@@ -267,6 +271,7 @@ export const evaluations = pgTable(
     ),
     unique("evaluation_round_identity").on(table.roundId, table.id),
     index("evaluation_round_team").on(table.roundId, table.teamId),
+    index("evaluations_updated_at").on(table.updatedAt),
   ],
 );
 

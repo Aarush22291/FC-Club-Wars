@@ -1,4 +1,5 @@
 import { loadEnvConfig } from "@next/env";
+import { createAuthServer } from "@neon/auth/server";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -73,6 +74,37 @@ const credentials = (role: string) => ({
   name: `Synthetic ${role}`,
 });
 
+// Staff signup is an operator-only smoke action, not a public app route.
+async function createStaffIdentity(
+  session: Session,
+  account: ReturnType<typeof credentials>,
+) {
+  const provider = createAuthServer({
+    baseUrl: process.env.NEON_AUTH_BASE_URL!,
+    cookieSecret: process.env.NEON_AUTH_COOKIE_SECRET!,
+    log: { debug() {}, info() {}, warn() {}, error() {} },
+    context: () => ({
+      getCookies: () => "",
+      setCookie: () => {},
+      getHeader: () => null,
+      getOrigin: () => origin,
+      getFramework: () => "nextjs",
+    }),
+  });
+  const { data: identity, error } = await provider.signUp.email(account);
+  assert.ok(
+    !error && identity?.user?.id,
+    "Synthetic staff identity creation failed.",
+  );
+  await body(
+    await session.call("/api/auth/sign-in/email", "POST", {
+      email: account.email,
+      password: account.password,
+    }),
+  );
+  return identity.user;
+}
+
 async function main() {
   if (
     process.env.NEON_BRANCH !== "development" ||
@@ -126,9 +158,7 @@ async function main() {
     assert.equal((await rep.call("/api/me")).status, 200);
     console.log("Live sign-in, sign-out and revoked session passed.");
 
-    const { user: adminUser } = await body<{ user: { id: string } }>(
-      await admin.call("/api/auth/sign-up/email", "POST", adminCredentials),
-    );
+    const adminUser = await createStaffIdentity(admin, adminCredentials);
     const provision = spawnSync(
       process.execPath,
       ["--import", "tsx", "scripts/provision.ts", adminUser.id, "ADMIN"],
@@ -136,9 +166,7 @@ async function main() {
     );
     assert.equal(provision.status, 0, "Admin provision failed.");
     adminReady = true;
-    const { user: judgeUser } = await body<{ user: { id: string } }>(
-      await judge.call("/api/auth/sign-up/email", "POST", judgeCredentials),
-    );
+    const judgeUser = await createStaffIdentity(judge, judgeCredentials);
     await data(
       await admin.call("/api/admin/judges", "POST", { userId: judgeUser.id }),
       201,

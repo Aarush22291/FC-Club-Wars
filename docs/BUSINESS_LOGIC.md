@@ -105,7 +105,7 @@ Closed round submissions fail with ROUND_INACTIVE, including edits; an administr
 
 ## Leaderboard (D08–D11)
 
-[leaderboard.ts](../src/server/services/leaderboard.ts) starts with default-private event settings. Only an admin can preview privately or update visibility. Public responses include name, authorized logo URL, rank and normalized score, plus whole-board visibility and update time. The SQL CTE gates eligible and score data behind visibility or a current active admin account, then aggregates totals, configured-round maxima and update timestamps using one committed snapshot.
+[leaderboard.ts](../src/server/services/leaderboard.ts) starts with default-private event settings. Only an admin can preview privately or update visibility. Public responses include name, authorized logo URL, rank and normalized score, plus whole-board visibility and update time. The SQL CTE gates eligible and score data behind visibility or a current active admin account, then aggregates totals, configured-round maxima and update timestamps using one committed snapshot. Unchanged snapshots reuse rankings after a fresh access check; concurrent misses share the computation where access contexts match.
 
 Current provisional formula for a team with R configured rounds:
 
@@ -126,7 +126,7 @@ An approved nonarchived team is included even with no evaluation. Equal weights 
 
 `rankTeams` uses exact rational BigInt comparison, descending order, shared competition ranking (1,1,3) and stable team-ID order for exact ties. It rounds to two decimal places only for display. More than one evaluation per team/round or invalid stored maxima causes an internal error, protecting against inconsistent persisted scoring data.
 
-All writes are reflected on the next GET after commit; the [Leaderboard](../src/components/leaderboard.tsx) client polls approximately every second while visible and not fetching a request. Hiding the board removes the data on subsequent refresh; a private-state public screen has a manual Check availability action. This is request-driven refresh rather than realtime push. Latency and audience capacity require staging verification.
+All writes are reflected on the next GET after commit; the [Leaderboard](../src/components/leaderboard.tsx) client polls approximately every second while visible and settled, using quiet background refresh and exponential backoff for transient errors. Previously received standings remain visible with a stale-status message during temporary failures; explicit privacy or authorization errors remove them. Hiding the board removes the data on subsequent refresh; a private-state public screen has a manual Check availability action. This is request-driven refresh rather than realtime push. Latency and audience capacity require staging verification.
 
 ## Extending rules
 

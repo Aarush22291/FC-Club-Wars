@@ -53,32 +53,28 @@ Names are trimmed 1–120 characters. Optional reasons are trimmed strings up to
 
 ## Authentication and registration
 
-| Method and path            | Access                       | Input                               | Success                      |
-| -------------------------- | ---------------------------- | ----------------------------------- | ---------------------------- |
-| GET /api/auth/{...path}    | Provider rules               | Provider path/query                 | Provider response            |
-| POST /api/auth/{...path}   | Provider rules               | Provider body                       | Provider response            |
-| PUT /api/auth/{...path}    | Provider rules               | Provider body                       | Provider response            |
-| PATCH /api/auth/{...path}  | Provider rules               | Provider body                       | Provider response            |
-| DELETE /api/auth/{...path} | Provider rules               | Provider body/path                  | Provider response            |
-| GET /api/me                | Actor                        | None                                | Me                           |
-| POST /api/registration     | Public or signed-in identity | clubName, repName, email, password? | 201 {teamId, approvalStatus} |
+| Method and path          | Access                       | Input                               | Success                      |
+| ------------------------ | ---------------------------- | ----------------------------------- | ---------------------------- |
+| GET /api/auth/{...path}  | Provider rules               | Provider path/query                 | Provider response            |
+| POST /api/auth/{...path} | Provider rules               | Provider body                       | Provider response            |
+| GET /api/me              | Actor                        | None                                | Me                           |
+| POST /api/registration   | Public or signed-in identity | clubName, repName, email, password? | 201 {teamId, approvalStatus} |
 
-The auth catch-all at `src/app/api/auth/[...path]/route.ts` forwards methods to `getAuth().handler()`. Supported provider operations depend on Neon Auth; the application uses email sign-in, sign-out, session lookup and server-side email signup. Use [auth-client.ts](../src/lib/auth-client.ts) and [auth lifecycle](AUTHENTICATION.md) for provider response handling.
+The auth catch-all at `src/app/api/auth/[...path]/route.ts` forwards only the three allowlisted browser operations below to `getAuth().handler()` with a 64 KiB streamed body limit. Other paths return 404, unsupported methods return 405. New representative signup goes through `POST /api/registration`. Use [auth-client.ts](../src/lib/auth-client.ts) and [auth lifecycle](AUTHENTICATION.md) for provider response handling.
 
 ### Provider operations used by the application
 
-The catch-all hosts the SDK's provider operations. [Live smoke](../scripts/smoke-neon.ts) exercises these concrete paths using provider responses and retained Set-Cookie headers:
+The catch-all hosts these browser-facing SDK operations. [Live smoke](../scripts/smoke-neon.ts) exercises sign-in and sign-out using provider responses and retained Set-Cookie headers:
 
-| Method and provider path     | Body/session                                       | Result                                                                       |
-| ---------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------- |
-| POST /api/auth/sign-up/email | {name,email,password}; anonymous provider signup   | HTTP 200 in live smoke, provider user/token data and possible session cookie |
-| POST /api/auth/sign-in/email | {email,password}                                   | HTTP 200 in live smoke, provider session response and cookie                 |
-| POST /api/auth/sign-out      | {} with provider session cookie                    | HTTP 200 in live smoke, session revoked                                      |
-| GET /api/auth/get-session    | provider cookie, optional disableCookieCache query | Provider user/session object or null                                         |
+| Method and provider path     | Body/session                                       | Result                                                       |
+| ---------------------------- | -------------------------------------------------- | ------------------------------------------------------------ |
+| POST /api/auth/sign-in/email | {email,password}                                   | HTTP 200 in live smoke, provider session response and cookie |
+| POST /api/auth/sign-out      | {} with provider session cookie                    | HTTP 200 in live smoke, session revoked                      |
+| GET /api/auth/get-session    | provider cookie, optional disableCookieCache query | Provider user/session object or null                         |
 
-Actual provider response fields and verification requirements vary with Neon Auth configuration. For example the live sign-up smoke reads the returned top-level `user.id` from the SDK JSON, without an application data envelope. The frontend should use the SDK methods instead of creating session cookies itself. Use /api/registration for ordinary representative registration so the application team/account is also created. Server-side provider session lookup uses `disableCookieCache=true`.
+Actual provider response fields and verification requirements vary with Neon Auth configuration. The smoke script creates synthetic staff identities using the server-side SDK directly under its development-only operator guard. The frontend should use the SDK methods instead of creating session cookies itself. Use /api/registration for ordinary representative registration so the application team/account is also created. Server-side provider session lookup uses `disableCookieCache=true`.
 
-Registration email is normalized lowercase with max length 254. Password is 8–128 characters if supplied and required for anonymous new registrations. Existing authenticated users omit it; they must supply their matching email.
+Registration email is normalized lowercase with max length 254. Password is 8–128 characters if supplied and required for anonymous new registrations. Existing authenticated users may omit it and must supply their matching email. Anonymous requests are limited to eight attempts per normalized email and, in production with a verified ingress IP, 30 per IP per ten-minute window. Local development without a trusted ingress falls back to the email quota. A missing or invalid production ingress IP returns 503. Signed-in recovery is independent of anonymous quotas.
 
 Example POST /api/registration from a signed-in identity:
 
@@ -203,7 +199,9 @@ async function sendLogo(file: File) {
 
 ```json
 {
-  "data": { "logoUrl": "/api/teams/00000000-0000-4000-8000-000000000001/logo" }
+  "data": {
+    "logoUrl": "/api/teams/00000000-0000-4000-8000-000000000001/logo?v=0123456789abcdef01234567"
+  }
 }
 ```
 
@@ -454,7 +452,7 @@ PATCH body `{"public":true}` returns `{"data":{"public":true}}`. Assuming a sing
 }
 ```
 
-An admin can read the same shape with public false for preview. Private board requests from other actors or guests receive 403 LEADERBOARD_PRIVATE.
+An admin can read the same shape with public false for preview. Successful reads include an ETag. Supplying a matching If-None-Match returns HTTP 304 with an empty body only after the current visibility and access check passes. Responses remain no-store. A newly uploaded logo changes its opaque revision query parameter without exposing the object key. Private board requests from other actors or guests receive 403 LEADERBOARD_PRIVATE.
 
 ## Error handling
 
@@ -490,5 +488,6 @@ An admin can read the same shape with public false for preview. Private board re
 | 422  | VALIDATION_ERROR, UPLOAD_INVALID | Invalid fields or score/membership/criterion rules, invalid image                         |
 | 429  | RATE_LIMITED                     | Registration limit exceeded                                                               |
 | 500  | INTERNAL_ERROR                   | Unexpected provider, database, storage or application failure                             |
+| 503  | INTERNAL_ERROR                   | Registration provider temporarily unavailable                                             |
 
 The browser [api client](../src/lib/api-client.ts) additionally emits NETWORK_ERROR (status 0) and REQUEST_FAILED for transport or unrecognized response failures. For a 409 reload the authoritative resource before asking the user to retry. Do not auto-merge stale scores or rosters. For frontend examples and state handling see [Frontend integration](FRONTEND_INTEGRATION.md).

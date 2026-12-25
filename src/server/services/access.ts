@@ -79,13 +79,18 @@ export function isUniqueViolation(error: unknown) {
   );
 }
 
-export async function lockEvent(tx: Transaction, actor: Me) {
-  await tx.insert(eventSettings).values({ id: 1 }).onConflictDoNothing();
+export async function lockEvent(
+  tx: Transaction,
+  actor: Me,
+  mode: "update" | "share" = "update",
+) {
   const [settings] = await tx
     .select()
     .from(eventSettings)
     .where(eq(eventSettings.id, 1))
-    .for("update");
+    .for(mode);
+  if (!settings)
+    throw new Error("Event settings migration has not been applied.");
   await lockActor(tx, actor);
   return settings;
 }

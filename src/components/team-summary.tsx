@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { ClubLogo } from "./club-logo";
 import type { TeamDetail } from "@/contracts/models";
 import { api } from "@/lib/api-client";
 import { FetchState, Feedback, useApi, useMutation } from "./api-state";
@@ -16,14 +16,7 @@ export function TeamSummary({ settings = false }: { settings?: boolean }) {
           <section>
             <div className="row">
               {team.logoUrl && (
-                <Image
-                  src={team.logoUrl}
-                  alt="Club logo"
-                  width={64}
-                  height={64}
-                  unoptimized
-                  className="logo"
-                />
+                <ClubLogo src={team.logoUrl} alt="Club logo" size={64} />
               )}
               <h2>{team.name}</h2>
             </div>

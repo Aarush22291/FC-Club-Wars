@@ -1,6 +1,6 @@
 # Database
 
-[Schema](../src/db/schema.ts) is the authoritative Drizzle definition. The application uses PostgreSQL on Neon. The three checked-in SQL migrations define the current application-owned tables; Neon Auth manages its own identity and session schema separately.
+[Schema](../src/db/schema.ts) is the authoritative Drizzle definition. The application uses PostgreSQL on Neon. Four checked-in SQL migrations define the current application-owned tables; Neon Auth manages its own identity and session schema separately.
 
 ## Connection and query pattern
 
@@ -42,7 +42,7 @@ Columns below use SQL names. All fields are required unless marked nullable; all
 | `members`             | `id` UUID PK, `team_id` FK teams restrict, `name` text, `version` default 1, `created_at`, `updated_at` default now; unique (team_id,id) for composite FKs.                                                                                                                                                                                                                                                                                                      |
 | `roster`              | `team_id`, `member_id` UUID, `day` integer; composite PK (team_id,member_id,day), composite FK (team_id,member_id) to members restrict, check day IN (0,1,2), index (team_id,day). Day zero is the shared constant roster.                                                                                                                                                                                                                                       |
 | `payments`            | `id` UUID PK, `team_id` FK teams restrict, `evidence_key` text unique, `status` payment_status default PENDING, nullable `reviewed_by` FK app_users, `reviewed_at`, `reason`; `version` default 1, `created_at` default now; indexes (team_id,created_at), status.                                                                                                                                                                                               |
-| `registration_limits` | `key` text PK, `window_start` timestamptz, `count` integer. Stores global and hashed normalized-email attempt buckets.                                                                                                                                                                                                                                                                                                                                           |
+| `registration_limits` | `key` text PK, `window_start` timestamptz, `count` integer. Stores hashed normalized-email and trusted-client-IP attempt buckets; the obsolete global key is no longer consulted.                                                                                                                                                                                                                                                                                |
 
 Managed `neon_auth."user"` is queried by authorized provisioning/listing for `id`, `name`, `email`. There is no app migration or FK to Neon-managed tables. Role enum is ADMIN/JUDGE/REP; approval enum is PENDING/APPROVED/REJECTED; payment enum is PENDING/VERIFIED/REJECTED. NOT_SUBMITTED is a computed DTO value.
 
@@ -66,7 +66,7 @@ Database constraints backstop unique club/rep registration, correct day values, 
 
 - `lockActor(tx, actor)` rechecks app role and active flag using a shared lock.
 - `lockTeam(tx, actor, teamId, version?)` locks the actor then team FOR UPDATE, rejects archived or unowned teams, checks approval for reps and version where supplied.
-- `lockEvent(tx, actor)` ensures the singleton exists, locks it FOR UPDATE then checks the actor; used for interdependent event mutations.
+- `lockEvent(tx, actor)` locks the singleton seeded by migration FOR UPDATE (admin) or FOR SHARE (scoring), then checks the actor. A missing singleton is an initialization error.
 - `bumpTeam` increments the team version and timestamp. `checkVersion` maps mismatch to HTTP 409.
 - `isUniqueViolation` recognizes PostgreSQL 23505 for domain-specific duplicate errors.
 
@@ -74,13 +74,14 @@ For example, roster capacity must be checked inside the same team-locked transac
 
 ## Migrations
 
-| Existing migration                                                    | Scope                                                          |
-| --------------------------------------------------------------------- | -------------------------------------------------------------- |
-| [0000_silly_bastion.sql](../drizzle/0000_silly_bastion.sql)           | App roles and teams foundation                                 |
-| [0001_registration_teams.sql](../drizzle/0001_registration_teams.sql) | Registration, members, roster, payments and related team state |
-| [0002_event_operations.sql](../drizzle/0002_event_operations.sql)     | Attendance, event settings, rounds, assignments and scores     |
+| Existing migration                                                          | Scope                                                                            |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [0000_silly_bastion.sql](../drizzle/0000_silly_bastion.sql)                 | App roles and teams foundation                                                   |
+| [0001_registration_teams.sql](../drizzle/0001_registration_teams.sql)       | Registration, members, roster, payments and related team state                   |
+| [0002_event_operations.sql](../drizzle/0002_event_operations.sql)           | Attendance, event settings, rounds, assignments and scores                       |
+| [0003_certain_captain_stacy.sql](../drizzle/0003_certain_captain_stacy.sql) | Add updated_at indexes on teams, rounds and evaluations for leaderboard metadata |
 
-Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/) and applied records in `drizzle.__drizzle_migrations`. The final migration inserts the initial private event settings row. Migration files already applied to an environment are immutable history. The [release check](../scripts/release-check.ts) verifies exact SQL hashes and journal ordering.
+Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/) and applied records in `drizzle.__drizzle_migrations`. Migration 0002 inserts the initial private event settings row. Migration files already applied to an environment are immutable history. The [release check](../scripts/release-check.ts) verifies exact SQL hashes and journal ordering.
 
 ### Development branch workflow
 
@@ -91,7 +92,7 @@ Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/)
 5. Apply first to a fresh disposable local database using the direct URL, run seed and integration checks, then apply to the approved development or staging branch using `doppler run -- pnpm db:migrate`.
 6. Review grants for new tables and run preflight on the chosen inactive event environment. Include the schema/change history with the application release.
 
-Neon branch resources require their own connection settings and Auth configuration. Consult [Neon branching](https://neon.com/docs/introduction/branching) and [Neon Auth](https://neon.com/docs/auth/quick-start/nextjs-api-only). The shared development branch already has all three migrations. The default main branch was reserved for approved release in the `club-wars-implementation-plan/phases/P05_P06_INTEGRATION_RELEASE_HANDOFF.md`.
+Neon branch resources require their own connection settings and Auth configuration. Consult [Neon branching](https://neon.com/docs/introduction/branching) and [Neon Auth](https://neon.com/docs/auth/quick-start/nextjs-api-only). The shared development branch previously had the first three migrations. The new additive timestamp-index migration requires review and application before release preflight. The default main branch was reserved for approved release in the `club-wars-implementation-plan/phases/P05_P06_INTEGRATION_RELEASE_HANDOFF.md`.
 
 ## Runtime database role
 

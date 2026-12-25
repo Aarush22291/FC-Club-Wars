@@ -34,20 +34,47 @@ export function ScoreEditor({ teamId }: { teamId: string }) {
           <p>No active round.</p>
         )}
         {round.data && team && (
-          <FetchState {...evaluations} onRetry={evaluations.refresh}>
-            {evaluations.data && (
-              <ScoreForm
-                key={`${round.data.id}-${team.id}-${saved?.version ?? 0}`}
-                teamId={teamId}
-                teamName={team.name}
-                round={round.data}
-                saved={saved}
-                reload={evaluations.refresh}
-              />
-            )}
-          </FetchState>
+          <ScoreEditorSession
+            key={`${round.data.id}-${team.id}`}
+            teamId={teamId}
+            teamName={team.name}
+            round={round.data}
+            saved={saved}
+            source={evaluations}
+          />
         )}
       </FetchState>
+    </>
+  );
+}
+
+type ScoreSessionProps = {
+  teamId: string;
+  teamName: string;
+  round: Round;
+  saved?: Evaluation;
+};
+
+function ScoreEditorSession({
+  source,
+  ...props
+}: ScoreSessionProps & {
+  source: ReturnType<typeof useApi<Evaluation[]>>;
+}) {
+  const mutation = useMutation(source.refresh);
+  return (
+    <>
+      <FetchState {...source} onRetry={source.refresh}>
+        {source.data && (
+          <ScoreForm
+            key={`${props.saved?.version ?? 0}`}
+            {...props}
+            loading={source.loading}
+            mutation={mutation}
+          />
+        )}
+      </FetchState>
+      <Feedback {...mutation} />
     </>
   );
 }
@@ -57,13 +84,11 @@ function ScoreForm({
   teamName,
   round,
   saved,
-  reload,
-}: {
-  teamId: string;
-  teamName: string;
-  round: Round;
-  saved?: Evaluation;
-  reload: () => void;
+  loading,
+  mutation,
+}: ScoreSessionProps & {
+  loading: boolean;
+  mutation: ReturnType<typeof useMutation>;
 }) {
   const [scores, setScores] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -73,7 +98,6 @@ function ScoreForm({
       ]),
     ),
   );
-  const mutation = useMutation(reload);
   const total = Object.values(scores).reduce(
     (sum, value) => sum + (Number(value) || 0),
     0,
@@ -121,10 +145,9 @@ function ScoreForm({
           </label>
         ))}
         <p>Draft total: {total.toFixed(2)}</p>
-        <button disabled={mutation.pending}>
+        <button disabled={mutation.pending || loading}>
           {saved ? "Update evaluation" : "Submit evaluation"}
         </button>
-        <Feedback {...mutation} />
       </form>
     </section>
   );

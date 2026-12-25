@@ -21,21 +21,17 @@ export function validate<T extends z.ZodType>(
   );
 }
 
-export async function readJson<T extends z.ZodType>(
+// Check both the declared length and the actual streamed bytes, including chunked requests.
+export async function readBoundedBody(
   request: Request,
-  schema: T,
-): Promise<z.output<T>> {
-  const maximum = 1024 * 1024;
-  if (Number(request.headers.get("content-length")) > maximum)
-    throw new ApiError(
-      413,
-      "VALIDATION_ERROR",
-      "The JSON request is too large.",
-    );
-  let input: unknown;
+  maximum: number,
+): Promise<Buffer> {
+  const tooLarge = () =>
+    new ApiError(413, "VALIDATION_ERROR", "The request body is too large.");
+  if (Number(request.headers.get("content-length")) > maximum) throw tooLarge();
   const reader = request.body?.getReader();
-  if (!reader)
-    throw new ApiError(400, "VALIDATION_ERROR", "Malformed JSON request.");
+  if (!reader) return Buffer.alloc(0);
+
   const chunks: Buffer[] = [];
   let size = 0;
   try {
@@ -44,21 +40,30 @@ export async function readJson<T extends z.ZodType>(
       if (done) break;
       size += value.byteLength;
       if (size > maximum) {
-        await reader.cancel();
-        throw new ApiError(
-          413,
-          "VALIDATION_ERROR",
-          "The JSON request is too large.",
-        );
+        await reader.cancel().catch(() => {});
+        throw tooLarge();
       }
       chunks.push(Buffer.from(value));
     }
-    input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return Buffer.concat(chunks);
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    throw new ApiError(400, "VALIDATION_ERROR", "Malformed JSON request.");
+    throw new ApiError(400, "VALIDATION_ERROR", "Malformed request body.");
   } finally {
     reader.releaseLock();
+  }
+}
+
+export async function readJson<T extends z.ZodType>(
+  request: Request,
+  schema: T,
+): Promise<z.output<T>> {
+  const bytes = await readBoundedBody(request, 1024 * 1024);
+  let input: unknown;
+  try {
+    input = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw new ApiError(400, "VALIDATION_ERROR", "Malformed JSON request.");
   }
   return validate(schema, input);
 }

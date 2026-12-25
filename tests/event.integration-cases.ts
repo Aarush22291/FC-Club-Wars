@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
+import { setTimeout as delay } from "node:timers/promises";
+import type { Pool } from "pg";
 import type {
   Approval,
   AttendanceTeam,
@@ -17,6 +19,7 @@ export async function exerciseEventRoutes(
   baseUrl: string,
   origin: string,
   objects: Map<string, Buffer>,
+  pool: Pool,
 ) {
   const admin = "fixture-admin";
   const rep = "fixture-new-rep";
@@ -306,9 +309,17 @@ export async function exerciseEventRoutes(
     422,
     "UPLOAD_INVALID",
   );
+  const initialLogo = await data<{ logoUrl: string }>(
+    await call("/api/teams/me/logo", rep, "POST", upload(image, "image/png")),
+  );
   const logo = await data<{ logoUrl: string }>(
     await call("/api/teams/me/logo", rep, "POST", upload(image, "image/png")),
   );
+  assert.notEqual(logo.logoUrl, initialLogo.logoUrl);
+  const refreshedTeam = await data<TeamDetail>(
+    await call("/api/teams/me", rep),
+  );
+  assert.equal(refreshedTeam.logoUrl, logo.logoUrl);
   assert.equal((await call(logo.logoUrl, rep)).status, 200);
   await denied(await call(logo.logoUrl), 404);
   const firstPayment = await data<{ paymentId: string }>(
@@ -556,8 +567,77 @@ export async function exerciseEventRoutes(
     }),
     422,
   );
+  // Two first-time writes for the same evaluation serialize on that team's row.
+  // While those writes are blocked, an independent team's score must finish.
+  const {
+    rows: [secondTeam],
+  } = await pool.query<{ id: string }>(
+    "select id from teams where representative_id = 'fixture-rep-approved'",
+  );
+  await data(
+    await call("/api/admin/judge-assignments", admin, "PUT", {
+      assignments: [
+        { judgeId: judge, teamId },
+        { judgeId: otherJudge, teamId: secondTeam.id },
+      ],
+    }),
+  );
+  const blocker = await pool.connect();
+  let sameTeamWrites: Promise<Response>[] = [];
+  try {
+    await blocker.query("begin");
+    await blocker.query("select id from teams where id = $1 for update", [
+      teamId,
+    ]);
+    const {
+      rows: [pid],
+    } = await blocker.query<{ pid: number }>("select pg_backend_pid() as pid");
+    sameTeamWrites = [
+      call(evalPath, judge, "PUT", { scores }),
+      call(evalPath, judge, "PUT", { scores }),
+    ];
+    let blocked = false;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const {
+        rows: [state],
+      } = await pool.query<{ blocked: boolean }>(
+        "select exists(select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))) as blocked",
+        [pid.pid],
+      );
+      if (state.blocked) {
+        blocked = true;
+        break;
+      }
+      await delay(50);
+    }
+    assert.ok(blocked, "Expected scoring to wait for the locked team.");
+    const independent = await fetch(
+      `${baseUrl}/api/judge/evaluations/${secondTeam.id}/${round1.id}`,
+      {
+        method: "PUT",
+        signal: AbortSignal.timeout(5000),
+        headers: {
+          Origin: origin,
+          Cookie: `__Secure-neon-auth.session_token=${otherJudge}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          scores: scores.map((item) => ({ ...item, score: 0 })),
+        }),
+      },
+    );
+    assert.equal(independent.status, 200);
+  } finally {
+    await blocker.query("rollback");
+    blocker.release();
+  }
+  const concurrentWrites = await Promise.all(sameTeamWrites);
+  assert.deepEqual(
+    concurrentWrites.map((response) => response.status).sort(),
+    [200, 409],
+  );
   let evaluation = await data<Evaluation>(
-    await call(evalPath, judge, "PUT", { scores }),
+    concurrentWrites.find((response) => response.status === 200)!,
   );
   const initialId = evaluation.id;
   assert.equal(
@@ -568,12 +648,11 @@ export async function exerciseEventRoutes(
     )[0].id,
     initialId,
   );
-  assert.deepEqual(
-    await data(
-      await call(`/api/judge/evaluations?roundId=${round1.id}`, otherJudge),
-    ),
-    [],
+  const otherEvaluations = await data<Evaluation[]>(
+    await call(`/api/judge/evaluations?roundId=${round1.id}`, otherJudge),
   );
+  assert.equal(otherEvaluations.length, 1);
+  assert.equal(otherEvaluations[0].teamId, secondTeam.id);
   await denied(await call(evalPath, judge, "PUT", { scores }), 409);
   evaluation = await data<Evaluation>(
     await call(evalPath, judge, "PUT", {
@@ -638,10 +717,36 @@ export async function exerciseEventRoutes(
       public: true,
     }),
   );
+  const publishedResponse = await call("/api/leaderboard");
+  const etag = publishedResponse.headers.get("etag");
+  assert.ok(etag);
   const published = await data<{
     public: boolean;
     entries: LeaderboardEntry[];
-  }>(await call("/api/leaderboard"));
+  }>(publishedResponse);
+  const conditional = () =>
+    fetch(`${baseUrl}/api/leaderboard`, { headers: { "If-None-Match": etag } });
+  assert.equal((await conditional()).status, 304);
+  // Score changes immediately invalidate the cached representation.
+  const round2Evaluation = (
+    await data<Evaluation[]>(
+      await call(`/api/judge/evaluations?roundId=${round2.id}`, judge),
+    )
+  )[0];
+  await data(
+    await call(`/api/judge/evaluations/${teamId}/${round2.id}`, judge, "PUT", {
+      scores: [{ criterionId: round2.criteria[0].id, score: 18 }],
+      version: round2Evaluation.version,
+    }),
+  );
+  const changed = await conditional();
+  assert.notEqual(changed.headers.get("etag"), etag);
+  const changedBoard = await data<{ entries: LeaderboardEntry[] }>(changed);
+  assert.equal(
+    changedBoard.entries.find((entry) => entry.name === registration.clubName)
+      ?.score,
+    950,
+  );
   assert.equal(published.entries[0].score, 1000);
   assert.equal(published.entries[0].rank, 1);
   assert.deepEqual(Object.keys(published.entries[0]).sort(), [
@@ -651,12 +756,17 @@ export async function exerciseEventRoutes(
     "score",
   ]);
   assert.equal((await call(logo.logoUrl)).status, 200);
+  if (process.env.TEST_BROWSER === "1") {
+    const { exerciseReviewUi } = await import("./ui.integration-cases");
+    await exerciseReviewUi(origin, teamId, registration.clubName);
+  }
   await data(
     await call("/api/admin/settings/leaderboard", admin, "PATCH", {
       public: false,
     }),
   );
   await denied(await call("/api/leaderboard"), 403, "LEADERBOARD_PRIVATE");
+  await denied(await conditional(), 403, "LEADERBOARD_PRIVATE");
   await denied(await call(logo.logoUrl), 404);
   assert.equal((await call(adminTeamPath, admin, "DELETE")).status, 204);
   await denied(await call("/api/me", rep), 403);

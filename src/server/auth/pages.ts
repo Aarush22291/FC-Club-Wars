@@ -7,7 +7,7 @@ import { requireActor } from "./session";
 
 export const pageActor = cache(async () => {
   try {
-    return await requireActor();
+    return await requireActor(true);
   } catch (error) {
     if (error instanceof ApiError) {
       if (error.status === 401) redirect("/login");

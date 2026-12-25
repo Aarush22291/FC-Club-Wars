@@ -3,9 +3,28 @@ import { ApiError, jsonData } from "@/server/http/errors";
 import { route } from "@/server/http/route";
 import { getLeaderboard } from "@/server/services/leaderboard";
 
+function boardResponse(
+  request: Request,
+  board: Awaited<ReturnType<typeof getLeaderboard>>,
+) {
+  const tags = request.headers
+    .get("if-none-match")
+    ?.split(",")
+    .map((tag) => tag.trim().replace(/^W\//, ""));
+  if (tags?.includes(board.etag) || tags?.includes("*")) {
+    return new Response(null, {
+      status: 304,
+      headers: { "Cache-Control": "no-store", ETag: board.etag },
+    });
+  }
+  const response = jsonData(board.data);
+  response.headers.set("ETag", board.etag);
+  return response;
+}
+
 export const GET = route(async (request) => {
   try {
-    return jsonData(await getLeaderboard());
+    return boardResponse(request, await getLeaderboard());
   } catch (error) {
     if (
       !(error instanceof ApiError) ||
@@ -15,6 +34,6 @@ export const GET = route(async (request) => {
       throw error;
     const actor = await optionalActor(request);
     if (actor?.role !== "ADMIN") throw error;
-    return jsonData(await getLeaderboard(actor));
+    return boardResponse(request, await getLeaderboard(actor));
   }
 });

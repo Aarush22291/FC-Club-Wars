@@ -143,7 +143,7 @@ Check the SDK result for errors and navigate/refresh after success, as the login
 
 ### Team roster and uploads
 
-Read TeamDetail once for the lock flags and both days' rosters. Use the shared TeamRoster with endpoint `/api/teams/me` or the admin team detail endpoint and `admin` prop. Keep exactly four constants in the submission, use the relevant day's roster, and use the latest team version. Confirm constant lock and destructive/irreversible actions as the existing forms do. Handle File input with multipart and refresh the team detail after upload. Image URL is relative; use an unoptimized Next Image (as Leaderboard does) or normal browser image with same-origin requests.
+Read TeamDetail once for the lock flags and both days' rosters. Use TeamRoster for the representative endpoint; AdminTeam supplies the already-fetched TeamDetail and refresh callback to TeamRosterEditor, preserving the selected day and feedback across updates. Keep exactly four constants in the submission, use the relevant day's roster, and use the latest team version. Confirm constant lock and destructive/irreversible actions as the existing forms do. Handle File input with multipart and refresh the team detail after upload. Image URL is relative; use an unoptimized Next Image (as Leaderboard does) or normal browser image with same-origin requests.
 
 ### Admin operations
 
@@ -155,7 +155,7 @@ The actual ScoreEditor fetches current round and evaluations for its ID. Display
 
 ### Leaderboard
 
-Subscribe via GET /api/leaderboard using `LeaderboardEntry` and board visibility/update metadata. Existing public and admin component uses timed refresh while document.visibilityState is visible, with a settled request before the next periodic refresh. It handles LEADERBOARD_PRIVATE by showing unavailable with a manual availability check. Display safe logoUrl/name/rank/score, format score to two decimals and retain backend ordering. Admin toggle is PATCH /api/admin/settings/leaderboard. Avoid caching private board entries outside the current component; use the server response on refresh.
+Subscribe via GET /api/leaderboard using `LeaderboardEntry` and board visibility/update metadata. The public and admin component uses quiet background refresh while document.visibilityState is visible, with a settled request before the next periodic refresh. Transient errors preserve the last received board and retry with bounded exponential backoff. It handles LEADERBOARD_PRIVATE by showing unavailable with a manual availability check. Display safe logoUrl/name/rank/score, format score to two decimals and retain backend ordering. Admin toggle is PATCH /api/admin/settings/leaderboard. Avoid caching private board entries outside the current component; use the server response on refresh.
 
 ## Extending UI safely
 
