@@ -30,6 +30,8 @@ pnpm dev:doppler
 
 The preflight reads the target database and storage and expects an inactive event and private board. It may report a deliberate development event state. The dev script expands to `doppler run -- pnpm dev`. Next.js reads the injected environment directly. The former application `.env.local` was retired. An ignored `.env.demo.local` may exist on the original developer's machine for demo login credentials; it is local account information and is not required for configuration.
 
+For asset storage, select the same branch in the Neon Console and open **Connect → Storage**. The private bucket is `club-wars-private` in development. Copy Neon's S3 connection parameters into Doppler under the `AWS_*` variable names listed below. Those names are part of the S3 client convention, and Neon issues the credentials. No AWS account or AWS IAM setup is required. See [Neon storage authentication](https://neon.com/docs/storage/authentication).
+
 ### Variable reference
 
 Use [.env.example](../.env.example) as a names-only setup checklist. Obtain real values for the selected branch from an authorized operator or the provider console and store them in Doppler. Avoid printing secret values. All provider credentials remain server-side; no secret belongs in a `NEXT_PUBLIC_*` variable.

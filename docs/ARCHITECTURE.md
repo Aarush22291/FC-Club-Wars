@@ -11,7 +11,7 @@ Club Wars is a single full-stack Next.js application for a two-day inter-club co
 | Identity                    | Neon Auth, `@neon/auth` 0.9.0, server-side session lookup and same-origin SDK proxy                                     |
 | Persistence                 | Neon PostgreSQL, Drizzle ORM 0.45.4, Drizzle Kit 0.31.11, node-postgres 8.23.1                                          |
 | Contracts                   | Zod 4.6.7 input schemas, TypeScript DTOs                                                                                |
-| Images                      | Sharp 0.35.6, AWS SDK S3 client, private S3-compatible storage (Neon Object Storage in development)                     |
+| Images                      | Sharp 0.35.6, private Neon Object Storage accessed through the AWS SDK S3 client                                        |
 | Configuration               | Doppler CLI injecting process environment variables                                                                     |
 | Tests                       | Node test runner through tsx, local PostgreSQL integration suite, Playwright browser smoke                              |
 | Hosting                     | Next.js Node runtime locally; hosting decision pending, Vercel deployment path described in [deployment](DEPLOYMENT.md) |
@@ -32,14 +32,14 @@ flowchart LR
   Session --> Auth["Neon Auth HTTPS API"]
   Session --> DB[("Neon PostgreSQL")]
   Services --> DB
-  Services --> Storage["Private object storage"]
+  Services --> Storage["Private Neon Object Storage"]
   Routes -->|DTO / error / file response| Browser
   Doppler["Doppler secrets"] --> Routes
   Doppler --> Ops["Migration / operator scripts"]
   Ops --> DB
 ```
 
-The server is the authority for approval, membership, assignment, score and visibility. The browser submits intent and displays projected data. Neon manages credentials and sessions in its managed schema; Club Wars maintains its own application access. Images are private objects served through authorization-aware application endpoints.
+The server is the authority for approval, membership, assignment, score and visibility. The browser submits intent and displays projected data. Neon manages credentials and sessions in its managed schema; Club Wars maintains its own application access. Images are private objects served through authorization-aware application endpoints. Neon Object Storage implements the S3 protocol; the AWS SDK communicates directly with the configured Neon branch endpoint using Neon-issued credentials. See [Neon S3 compatibility](https://neon.com/docs/storage/s3-compatibility).
 
 ## Repository map
 
