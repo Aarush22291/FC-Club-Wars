@@ -22,65 +22,137 @@ The current App Router UI is a functional integration baseline. Dashboard owners
 
 The protected admin, team, judge and pending layouts call `requireDashboardPage`, so nested routes receive consistent authorization. Use server layouts for coarse access and let resource APIs enforce domain rules. The current styling lives in [globals.css](../src/app/globals.css), with reusable responsive table, button and feedback classes.
 
-## Shared types and API utilities
+## Typed application SDK
 
-Import DTOs using type-only imports from [contracts/models.ts](../src/contracts/models.ts). Zod input validators from [contracts/validation.ts](../src/contracts/validation.ts) are client-safe if needed for immediate form feedback. Use them alongside server validation. TypeScript is strict and the `@/*` alias resolves to the src directory.
+Import `clubWarsApi` from [src/lib/api/index.ts](../src/lib/api/index.ts) in client components. The SDK is the application-facing interface for every implemented route. Domain modules own HTTP methods, paths, URL encoding, request payloads, response schemas and special headers. Dashboard code calls these operations without constructing API URLs or selecting response types manually.
 
-[src/lib/api-client.ts](../src/lib/api-client.ts) provides:
+The SDK uses the shared [response DTOs](../src/contracts/models.ts), [request types inferred from Zod](../src/contracts/requests.ts) and [response schemas](../src/contracts/read-contracts.ts). Import payload types from the SDK entry point or the contracts; use type-only imports for DTOs. Requests are type-checked at compile time and the server remains responsible for runtime input validation, authorization and business rules. The SDK validates successful read and mutation responses and projects the declared DTO shape. Use the same-origin app in the browser; Server Components should continue to call guarded services directly and pass serializable initial DTOs to client components.
 
-- `api<T>(path, init?)` — uses same-origin credentials, no-store, unwraps `{data}`, handles 204 and throws typed `ClientApiError` with status/code/message/fieldErrors. A network failure uses status 0. An aborted request remains abortable.
-- `jsonRequest(method, body?)` — creates a RequestInit with method and JSON headers/body where needed.
-- For multipart pass FormData directly, so the browser sets the boundary. For images and CSV use raw browser requests and standard elements, since `api<T>` expects JSON.
+### Domain operations
 
-Example typed read and versioned mutation:
+| Domain                        | Typed operations                                                                                                                                                     |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Account                       | `me`, `register`, `auth.signIn`, `auth.signOut`, `auth.session`                                                                                                      |
+| Representative                | `team.detail`, `team.update`, `team.roster.day`, `team.roster.setConstants`, `team.roster.addVariable`, `team.roster.replaceVariable`, `team.roster.removeVariable`  |
+| Files                         | `team.uploadLogo`, `team.uploadPayment`, `team.logo`, `admin.payments.evidence`, `admin.attendance.exportCsv`                                                        |
+| Admin teams                   | `admin.teams.list`, `detail`, `create`, `update`, `reviewApproval`, `archive`, `updateMember`; `admin.teams.roster(teamId)` exposes the four roster write operations |
+| Admin payments                | `admin.payments.list`, `review`, `evidence`                                                                                                                          |
+| Admin rounds                  | `admin.rounds.list`, `create`, `update`, `remove`, `activate`, `deactivate`                                                                                          |
+| Admin attendance              | `admin.attendance.list`, `mark`, `exportCsv`                                                                                                                         |
+| Admin judges                  | `admin.judges.list`, `provision`, `revoke`; `admin.assignments.list`, `replace`                                                                                      |
+| Judge                         | `judge.dashboard`, `teams`, `evaluations`, `submit`                                                                                                                  |
+| Shared rounds and leaderboard | `rounds.active`, `leaderboard.standings`, `leaderboard.ifChanged`, `admin.leaderboard.visibility`, `admin.leaderboard.setVisibility`                                 |
+
+Use the IDE's TypeScript completion to inspect arguments and return values. The [API reference](API_REFERENCE.md) lists the actual HTTP contracts behind these methods. The Neon Auth operations delegate to the existing typed provider client; use `me` to read Club Wars access and approval rather than interpreting a provider session's role.
+
+### Direct reads and writes
+
+A read method returns a typed `ApiQuery<T>` descriptor with three members. Its `key` identifies the request, including normalized query parameters. `get(options?)` resolves to the data DTO, while `fetch(options?)` resolves to `{data, etag, nextOffset}`. The descriptor does not send a request until consumed. Mutations return the stored DTO directly, except assignment replacement, which returns full metadata so its new ETag is available. Deletes that return HTTP 204 resolve to `undefined`.
 
 ```ts
-import type { DayRoster, TeamDetail } from "@/contracts/models";
-import { api, jsonRequest } from "@/lib/api-client";
+import { clubWarsApi } from "@/lib/api";
 
-export async function addDayOneMember(name: string): Promise<DayRoster> {
-  const team = await api<TeamDetail>("/api/teams/me");
-  return api<DayRoster>(
-    "/api/teams/me/roster/variable",
-    jsonRequest("POST", {
-      day: 1,
-      member: { name },
-      version: team.version,
-    }),
-  );
+export async function addDayOneMember(name: string) {
+  const team = await clubWarsApi.team.detail().get();
+  const roster = await clubWarsApi.team.roster.addVariable({
+    day: 1,
+    member: { name },
+    version: team.version,
+  });
+  return roster; // inferred DayRoster
 }
 ```
 
-A JSON response's version should replace obsolete local values, or trigger re-fetch of the affected resource. Team version is shared across all roster and attendance edits; member, round, payment and evaluation versions are independent. Avoid submitting an outdated pending version from a cached form.
+Application data and file operations accept an optional `{ signal }` to cancel an in-flight request; auth methods accept the Neon SDK's native arguments. The underlying [transport](../src/lib/api-client.ts) uses same-origin credentials, no-store, a 15-second per-request timeout and a 30-second overall paginated-read budget. It unwraps the API success envelope and throws `ClientApiError` with status, code, safe message, optional fieldErrors and requestId. An aborted request stays abortable. A network failure or timeout has status 0; an unexpected success shape is INVALID_RESPONSE (502). The low-level generic `api<T>` and `apiResult<T>` remain for legacy callers; new UI work should use the SDK.
+
+### Pagination and ETags
+
+Collection reads without a limit or offset follow all pages using X-Next-Offset; lists with explicit limit or offset return a single page. Use `fetch()` when you need continuation metadata.
+
+```ts
+const page = await clubWarsApi.admin.teams
+  .list({
+    approvalStatus: "PENDING",
+    limit: 50,
+    offset: 0,
+  })
+  .fetch();
+
+if (page.nextOffset !== null) {
+  const next = await clubWarsApi.admin.teams
+    .list({
+      approvalStatus: "PENDING",
+      limit: 50,
+      offset: page.nextOffset,
+    })
+    .fetch();
+  // Render the requested page with next.data and next.nextOffset.
+}
+
+const mapping = await clubWarsApi.admin.assignments.list().fetch();
+if (mapping.etag) {
+  const saved = await clubWarsApi.admin.assignments.replace(
+    { assignments: mapping.data },
+    mapping.etag,
+  );
+  // Keep saved.etag for the next complete mapping replacement.
+}
+
+const current = await clubWarsApi.leaderboard.standings().fetch();
+if (current.etag) {
+  const subsequent = await clubWarsApi.leaderboard.ifChanged(current.etag);
+  if (!subsequent.notModified) {
+    // Render subsequent.data and store subsequent.etag.
+  }
+}
+```
+
+The assignment ETag is sent unchanged as If-Match; the complete desired mapping must include unaffected assignments. Conditional leaderboard reads send If-None-Match and return a discriminated `notModified` result for 304. Private boards still produce the server's 403 error. Only retain a previously received board after a successful 304 for the same representation, and discard it on a privacy/access error. Resource versions remain required where the shared request type requires them. Round activation/deactivation accepts the target version plus `expectedActive` identifying the currently displayed round/version or `null` when there is no active round.
+
+### Multipart and binary data
+
+Use the upload methods with a browser `File`. The SDK checks the shared size limit and supported MIME types, builds a single `file` form field and lets the browser create its multipart boundary. Server-side content validation remains authoritative. The returned URL already contains the opaque logo revision; use it directly in images.
+
+```ts
+const { logoUrl } = await clubWarsApi.team.uploadLogo(file);
+const payment = await clubWarsApi.team.uploadPayment(screenshot);
+```
+
+File resources expose a typed URL for ordinary browser navigation/streaming, and an authorized `fetch()` that returns a streaming `Response` with the original file headers. It validates the expected media type and throws the same structured API errors on denial. Use a normal link or image for the default browser flow; consume `response.blob()` only when you actually need the file bytes.
+
+```tsx
+<a href={clubWarsApi.admin.attendance.exportCsv({ day: 1 }).url}>
+  Download attendance
+</a>
+<a href={clubWarsApi.admin.payments.evidence(paymentId).url} target="_blank" rel="noopener noreferrer">
+  View payment evidence
+</a>
+```
 
 ## Loading, errors and mutations
 
-[api-state.tsx](../src/components/api-state.tsx) supplies the existing primitives:
+[api-state.tsx](../src/components/api-state.tsx) provides the shared UI primitives:
 
-| Utility/component                                   | Behavior                                                                                                                                                                                                                                    |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `useApi<T>(path or null, retainOnError?, initial?)` | Fetches on path/revision change, aborts stale requests on cleanup, returns data, error, loading, refresh and pagination/ETag metadata. Refresh resolves after the requested result has committed to React state. null disables the request. |
-| `useMutation(onSuccess?)`                           | Exposes pending, error, saved and async run(task). A ref blocks duplicate submission, and success refresh is awaited before unlocking the form. run resolves to boolean.                                                                    |
-| `FetchState`                                        | Loading status, error and Retry button. Pass loading/error/onRetry plus result content.                                                                                                                                                     |
-| `ErrorNotice`                                       | Alert message, field error list and a Sign in again link on 401.                                                                                                                                                                            |
-| `Feedback`                                          | ErrorNotice plus Saved status.                                                                                                                                                                                                              |
-
-Example reusable client screen:
+| Utility/component                                 | Behavior                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useApi(query or null, retainOnError?, initial?)` | Infers `data` from an SDK query. Fetches on stable query key or refresh revision changes, aborts stale requests and returns data, error, loading, refreshing, refresh, etag and nextOffset. `null` disables loading. Refresh resolves after the requested result has committed to React state. |
+| `useMutation(onSuccess?)`                         | Exposes pending, error, saved and async run(task). A ref blocks duplicate submissions; onSuccess (normally a refresh) is awaited before unlocking. run resolves to boolean.                                                                                                                    |
+| `FetchState`                                      | Loading status, error and Retry button. Pass the source and onRetry plus result content.                                                                                                                                                                                                       |
+| `ErrorNotice`                                     | Alert message, human-readable field errors and a Sign in again link on 401.                                                                                                                                                                                                                    |
+| `Feedback`                                        | ErrorNotice plus Saved status.                                                                                                                                                                                                                                                                 |
 
 ```tsx
 "use client";
-
-import type { TeamDetail } from "@/contracts/models";
 import {
   Feedback,
   FetchState,
   useApi,
   useMutation,
 } from "@/components/api-state";
-import { api, jsonRequest } from "@/lib/api-client";
+import { clubWarsApi } from "@/lib/api";
 
 export function AddMemberForm() {
-  const source = useApi<TeamDetail>("/api/teams/me");
+  const source = useApi(clubWarsApi.team.detail());
   const mutation = useMutation(source.refresh);
 
   return (
@@ -91,21 +163,17 @@ export function AddMemberForm() {
             event.preventDefault();
             const form = event.currentTarget;
             const name = String(new FormData(form).get("name") ?? "");
-            const team = source.data!;
+            const version = source.data!.version;
             if (
               await mutation.run(() =>
-                api(
-                  "/api/teams/me/roster/variable",
-                  jsonRequest("POST", {
-                    day: 1,
-                    member: { name },
-                    version: team.version,
-                  }),
-                ),
+                clubWarsApi.team.roster.addVariable({
+                  day: 1,
+                  member: { name },
+                  version,
+                }),
               )
-            ) {
+            )
               form.reset();
-            }
           }}
         >
           <label>
@@ -125,33 +193,34 @@ export function AddMemberForm() {
 }
 ```
 
-This illustrates API usage, with additional capacity and attendance lock affordances shown in the actual TeamRoster component. On VERSION_CONFLICT refresh the resource, show the updated state and let the user reapply their intent. On 422 render field errors; on 409 CONSTANT_LOCKED/HISTORY_CONFLICT, show why the action is unavailable. 401 requires reauthentication and approval/assignment errors require an operator or state change. Never treat a failed submission as saved.
+Query descriptors can be created inside render; the hook tracks their stable key, so unchanged parameters do not trigger another read. Changing filters or disabling a query aborts stale work. A server-prefetched initial result can be supplied as `{data, etag?, nextOffset?}` for the matching query. Pass the current authoritative resource version into mutations and refresh or apply their response on success. Team versions are shared across roster and attendance changes; member, round, payment and evaluation versions are independent. Handle VERSION_CONFLICT by refreshing the resource and letting the user reapply their intent. Render field errors on 422, explain blocked state on 409 and require reauthentication on 401.
 
-For role-dependent UI consume `GET /api/me` when already in a client component or use `pageActor()` on the server. Keep credentials in SDK flows:
+### Authentication
+
+The SDK's auth methods retain the provider's own result types and cookie protocol. Check the returned provider error before navigating. Read application access using `me().get()` or `useApi(clubWarsApi.me())`; use `pageActor()` on the server.
 
 ```ts
-import { authClient } from "@/lib/auth-client";
-
-const signIn = (email: string, password: string) =>
-  authClient.signIn.email({ email, password });
-const signOut = () => authClient.signOut();
+const result = await clubWarsApi.auth.signIn({ email, password });
+if (result.error) throw new Error("Sign-in failed");
+const actor = await clubWarsApi.me().get();
+// actor.role and actor.approvalStatus are Club Wars application access.
 ```
 
-Check the SDK result for errors and navigate/refresh after success, as the login and sign-out implementations do. Use the same exact origin as the running app and let the browser attach the cookie/Origin. No need to read the session cookie from JavaScript.
+`auth.session()` returns the Neon provider session, and `auth.signOut()` clears it through the provider SDK. Preserve the existing login redirects and hard document navigation after sign-out. The browser attaches secure cookies and Origin; no credential values are handled by application UI code.
 
-## Initial data and pagination
+## Initial data and dashboard reads
 
-Protected page entry points call requireDashboardPage on each server-rendered navigation and seed their client hooks with initial service DTOs. The judge dashboard reads the active round, assigned teams and evaluations together via /api/judge/dashboard. Admin team and pending-payment screens use explicit bounded pages. Other consumers that need complete event collections follow X-Next-Offset through the shared client. The full assignment editor retains the ETag and sends If-Match; round activation sends the target version and expected active round.
+Protected page entry points call `requireDashboardPage` on each server-rendered navigation and seed their client hooks with initial service DTOs. The judge dashboard reads the active round, assigned teams and evaluations together via `judge.dashboard()`. Admin team and payment lists use explicit bounded pages. Other consumers that need complete event collections use the SDK's automatic paging. Pass only initial DTOs (and optional version/ETag metadata) across the Server Component boundary.
 
 ## Specific dashboard integrations
 
 ### Team roster and uploads
 
-Read TeamDetail once for the lock flags and both days' rosters. Use TeamRoster for the representative endpoint; AdminTeam supplies the already-fetched TeamDetail and refresh callback to TeamRosterEditor, preserving the selected day and feedback across updates. Keep exactly four constants in the submission, use the relevant day's roster, and use the latest team version. Use `useConfirmation()` from [confirmation.tsx](../src/components/confirmation.tsx) and await the boolean result before a constant lock, destructive action or discarding a draft. The root provider supplies a native keyboard-accessible modal. Handle File input with multipart and refresh the team detail after upload. Image URL is relative; use an unoptimized Next Image (as Leaderboard does) or normal browser image with same-origin requests.
+Read TeamDetail once for the lock flags and both days' rosters. Use TeamRoster with the representative SDK; AdminTeam supplies the already-fetched TeamDetail and refresh callback to TeamRosterEditor, preserving the selected day and feedback across updates. Keep exactly four constants in the submission, use the relevant day's roster, and use the latest team version. Use `useConfirmation()` from [confirmation.tsx](../src/components/confirmation.tsx) and await the boolean result before a constant lock, destructive action or discarding a draft. The root provider supplies a native keyboard-accessible modal. Handle File input with multipart and refresh the team detail after upload. Image URL is relative; use an unoptimized Next Image (as Leaderboard does) or normal browser image with same-origin requests.
 
 ### Admin operations
 
-Use GET /api/admin/teams?approvalStatus=PENDING for registrations and GET /api/admin/payments?status=PENDING for review. Verify payment screenshot with the authorized evidence link before sending review. Day attendance read supplies available members and team version. Submit only changed marks and allow UNMARKED display. Use a normal link to /api/admin/attendance/export?day=1 for browser download. Round activation is a distinct action. Judge assignment PUT sends the complete desired mapping, including unaffected entries.
+Call `admin.teams.list({ approvalStatus: "PENDING" })` for registrations and `admin.payments.list({ status: "PENDING" })` for review. Verify payment screenshot with the authorized evidence link before sending review. Day attendance read supplies available members and team version. Submit only changed marks and allow UNMARKED display. Use a normal link with `admin.attendance.exportCsv({ day: 1 }).url` for browser download. Round activation is a distinct action. Judge assignment PUT sends the complete desired mapping, including unaffected entries.
 
 ### Judge evaluation editor
 
@@ -159,8 +228,8 @@ The actual ScoreEditor fetches current round and evaluations for its ID. Display
 
 ### Leaderboard
 
-Subscribe via GET /api/leaderboard using `LeaderboardEntry` and board visibility/update metadata. The public and admin component uses quiet background refresh while document.visibilityState is visible, with a settled request before the next periodic refresh. Transient errors preserve the last received board and retry with bounded exponential backoff. It handles LEADERBOARD_PRIVATE by showing unavailable with a manual availability check. Display safe logoUrl/name/rank/score, format score to two decimals and retain backend ordering. Admin toggle is PATCH /api/admin/settings/leaderboard. Avoid caching private board entries outside the current component; use the server response on refresh.
+Read `leaderboard.standings()` using the shared `Leaderboard` DTO and its visibility/update metadata. The public and admin component uses quiet background refresh while document.visibilityState is visible, with a settled request before the next periodic refresh. Transient errors preserve the last received board and retry with bounded exponential backoff. It handles LEADERBOARD_PRIVATE by showing unavailable with a manual availability check. Display safe logoUrl/name/rank/score, format score to two decimals and retain backend ordering. Admin toggles use `admin.leaderboard.setVisibility({ public: visible })`. Avoid caching private board entries outside the current component; use the server response on refresh.
 
 ## Extending UI safely
 
-Keep app API calls same-origin. Avoid importing `src/db`, `src/server` or provider secrets into client modules. Reuse hooks and DTOs where possible. Coordinate any new response fields with server owners, preserve role-specific projections, handle loading/empty/errors, design for mobile and test navigation guards, stale data and all event states. See [contributing](CONTRIBUTING.md) for test expectations and [project status](PROJECT_STATUS.md) for remaining UI work.
+Keep app API calls same-origin and use the domain SDK. Avoid importing `src/db`, `src/server` or provider secrets into client modules. Reuse hooks and DTOs where possible. Coordinate any new response fields with server owners, preserve role-specific projections, handle loading/empty/errors, design for mobile and test navigation guards, stale data and all event states. See [contributing](CONTRIBUTING.md) for test expectations and [project status](PROJECT_STATUS.md) for remaining UI work.

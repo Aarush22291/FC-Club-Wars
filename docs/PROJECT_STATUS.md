@@ -79,6 +79,8 @@ The low-severity remediation adds strict JSON and query handling, consistent app
 
 The dependency audit identified and resolved a critical pnpm vulnerability by upgrading to pnpm 12.30.1. The audit still reports a moderate esbuild vulnerability in transitive Drizzle tooling; the project does not start its development server. Track the upstream dependency update.
 
+The centralized browser [application SDK](FRONTEND_INTEGRATION.md#typed-application-sdk) covers all 48 application method/path combinations and the three allowlisted Neon Auth operations. Dashboard consumers use typed domain methods and query descriptors while protected Server Components retain their initial service reads. Unit coverage checks the SDK inventory against actual route exports and validates request/response, paging, ETag, upload and binary behavior. Local HTTP and Chrome tests exercise the migrated workflows. No database or business-policy changes are required for this client integration.
+
 ## Remaining path to event release
 
 1. Review this baseline with backend/schema and dashboard owners. Confirm pending event and data decisions and amend the implementation/contracts as required.

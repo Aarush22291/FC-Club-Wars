@@ -4,15 +4,9 @@ import { useConfirmation } from "@/components/confirmation";
 
 import { useEffect, useRef } from "react";
 import { ClubLogo } from "./club-logo";
-import type { LeaderboardEntry } from "@/contracts/models";
-import { api, ClientApiError, jsonRequest } from "@/lib/api-client";
+import type { Leaderboard as Board } from "@/contracts/models";
+import { clubWarsApi, ClientApiError } from "@/lib/api";
 import { FetchState, Feedback, useApi, useMutation } from "./api-state";
-
-type Board = {
-  public: boolean;
-  entries: LeaderboardEntry[];
-  updatedAt: string | null;
-};
 
 function isTransient(error: Error) {
   return (
@@ -29,8 +23,8 @@ export function Leaderboard({
   initial?: Board;
 }) {
   const confirm = useConfirmation();
-  const source = useApi<Board>(
-    "/api/leaderboard",
+  const source = useApi(
+    clubWarsApi.leaderboard.standings(),
     isTransient,
     initial ? { data: initial } : undefined,
   );
@@ -102,10 +96,9 @@ export function Leaderboard({
                     )
                   )
                     void mutation.run(() =>
-                      api(
-                        "/api/admin/settings/leaderboard",
-                        jsonRequest("PATCH", { public: !source.data!.public }),
-                      ),
+                      clubWarsApi.admin.leaderboard.setVisibility({
+                        public: !source.data!.public,
+                      }),
                     );
                 }}
               >

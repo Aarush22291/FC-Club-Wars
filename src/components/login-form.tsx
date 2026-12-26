@@ -3,7 +3,7 @@
 import { useState, useRef, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { authClient } from "@/lib/auth-client";
+import { clubWarsApi } from "@/lib/api";
 
 export function LoginForm({ returnTo }: { returnTo: string }) {
   const busy = useRef(false);
@@ -19,7 +19,7 @@ export function LoginForm({ returnTo }: { returnTo: string }) {
     setError("");
     const form = new FormData(event.currentTarget);
     try {
-      const result = await authClient.signIn.email({
+      const result = await clubWarsApi.auth.signIn({
         email: String(form.get("email")).trim(),
         password: String(form.get("password")),
       });

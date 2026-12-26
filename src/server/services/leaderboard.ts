@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import type { LeaderboardEntry, Me } from "@/contracts/models";
+import type { Leaderboard, Me } from "@/contracts/models";
 import { getDb } from "@/db";
 import { eventSettings } from "@/db/schema";
 import { ApiError } from "@/server/http/errors";
@@ -32,12 +32,7 @@ export async function setLeaderboardVisibility(actor: Me, visible: boolean) {
   });
 }
 
-type Board = {
-  public: boolean;
-  entries: LeaderboardEntry[];
-  updatedAt: string | null;
-};
-type CachedBoard = { snapshot: string; data: Board; etag: string };
+type CachedBoard = { snapshot: string; data: Leaderboard; etag: string };
 let cached: CachedBoard | undefined;
 const pending = new Map<string, Promise<CachedBoard>>();
 

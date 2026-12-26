@@ -4,18 +4,12 @@ import { useConfirmation } from "@/components/confirmation";
 
 import { useState, useRef } from "react";
 import type { Day, Member, TeamDetail } from "@/contracts/models";
-import { api, jsonRequest } from "@/lib/api-client";
+import { clubWarsApi, type MemberInput } from "@/lib/api";
 import { Feedback, FetchState, useApi, useMutation } from "./api-state";
 
-export function TeamRoster({
-  endpoint,
-  initial,
-}: {
-  endpoint: string;
-  initial?: TeamDetail;
-}) {
-  const source = useApi<TeamDetail>(
-    endpoint,
+export function TeamRoster({ initial }: { initial?: TeamDetail }) {
+  const source = useApi(
+    clubWarsApi.team.detail(),
     undefined,
     initial ? { data: initial } : undefined,
   );
@@ -23,7 +17,6 @@ export function TeamRoster({
     <FetchState {...source} onRetry={source.refresh}>
       {source.data && (
         <TeamRosterEditor
-          endpoint={endpoint}
           team={source.data}
           loading={source.loading}
           refresh={source.refresh}
@@ -34,19 +27,20 @@ export function TeamRoster({
 }
 
 export function TeamRosterEditor({
-  endpoint,
   team,
   loading,
   refresh,
   admin = false,
 }: {
-  endpoint: string;
   team: TeamDetail;
   loading: boolean;
   refresh: () => Promise<void>;
   admin?: boolean;
 }) {
   const confirm = useConfirmation();
+  const rosterApi = admin
+    ? clubWarsApi.admin.teams.roster(team.id)
+    : clubWarsApi.team.roster;
   const constants = useMutation(refresh);
   const variables = useMutation(refresh);
   const details = useMutation(refresh);
@@ -58,10 +52,12 @@ export function TeamRosterEditor({
     constants.pending || variables.pending || details.pending || loading;
   const dayEditDisabled =
     disabled || (!admin && Boolean(roster?.attendanceLocked));
-  const memberInput = (form: FormData, name: string) =>
-    form.get("existingMemberId")
-      ? { existingMemberId: form.get("existingMemberId") }
-      : { name: form.get(name) };
+  const memberInput = (form: FormData, name: string): MemberInput => {
+    const existingMemberId = String(form.get("existingMemberId") ?? "");
+    return existingMemberId
+      ? { existingMemberId }
+      : { name: String(form.get(name) ?? "") };
+  };
 
   return (
     <>
@@ -100,15 +96,12 @@ export function TeamRosterEditor({
                     ))
                   )
                     await constants.run(() =>
-                      api(
-                        `${endpoint}/roster/constant`,
-                        jsonRequest("PUT", {
-                          version: team.version,
-                          members: Array.from({ length: 4 }, (_, i) => ({
-                            name: form.get(`constant-${i}`),
-                          })),
-                        }),
-                      ),
+                      rosterApi.setConstants({
+                        version: team.version,
+                        members: Array.from({ length: 4 }, (_, i) => ({
+                          name: String(form.get(`constant-${i}`) ?? ""),
+                        })),
+                      }),
                     );
                 }}
               >
@@ -188,13 +181,10 @@ export function TeamRosterEditor({
                 replace={async (name) => {
                   if (
                     await variables.run(() =>
-                      api(
-                        `${endpoint}/roster/variable/${member.id}?day=${day}`,
-                        jsonRequest("PATCH", {
-                          replacement: { name },
-                          version: team.version,
-                        }),
-                      ),
+                      rosterApi.replaceVariable(member.id, day, {
+                        replacement: { name },
+                        version: team.version,
+                      }),
                     )
                   )
                     dayDirty.current = false;
@@ -202,10 +192,7 @@ export function TeamRosterEditor({
                 remove={async () => {
                   if (await confirm(`Remove ${member.name} from Day ${day}?`))
                     await variables.run(() =>
-                      api(
-                        `${endpoint}/roster/variable/${member.id}?day=${day}&version=${team.version}`,
-                        jsonRequest("DELETE"),
-                      ),
+                      rosterApi.removeVariable(member.id, day, team.version),
                     );
                 }}
               />
@@ -221,14 +208,11 @@ export function TeamRosterEditor({
                 const form = new FormData(target);
                 if (
                   await variables.run(() =>
-                    api(
-                      `${endpoint}/roster/variable`,
-                      jsonRequest("POST", {
-                        day,
-                        member: memberInput(form, "name"),
-                        version: team.version,
-                      }),
-                    ),
+                    rosterApi.addVariable({
+                      day,
+                      member: memberInput(form, "name"),
+                      version: team.version,
+                    }),
                   )
                 ) {
                   target.reset();
@@ -295,13 +279,10 @@ export function TeamRosterEditor({
                     event.preventDefault();
                     const form = new FormData(event.currentTarget);
                     await details.run(() =>
-                      api(
-                        `${endpoint}/members/${member.id}`,
-                        jsonRequest("PATCH", {
-                          name: form.get("name"),
-                          version: member.version,
-                        }),
-                      ),
+                      clubWarsApi.admin.teams.updateMember(team.id, member.id, {
+                        name: String(form.get("name") ?? ""),
+                        version: member.version,
+                      }),
                     );
                   }}
                 >

@@ -22,7 +22,8 @@ Exact versions and commands live in [package.json](../package.json) and [pnpm-lo
 
 ```mermaid
 flowchart LR
-  Browser["Browser / React UI"] -->|Same-origin HTTP, session cookie| Routes["Next.js App Router API"]
+  Browser["Browser / React UI"] --> SDK["Typed application SDK"]
+  SDK -->|Same-origin HTTP, session cookie| Routes["Next.js App Router API"]
   Browser -->|Page navigation| Pages["Server-rendered layouts and pages"]
   Pages --> Session["Server session and role policy"]
   Routes --> Session
@@ -39,7 +40,7 @@ flowchart LR
   Ops --> DB
 ```
 
-The server is the authority for approval, membership, assignment, score and visibility. The browser submits intent and displays projected data. Neon manages credentials and sessions in its managed schema; Club Wars maintains its own application access. Images are private objects served through authorization-aware application endpoints. Neon Object Storage implements the S3 protocol; the AWS SDK communicates directly with the configured Neon branch endpoint using Neon-issued credentials. See [Neon S3 compatibility](https://neon.com/docs/storage/s3-compatibility).
+The server is the authority for approval, membership, assignment, score and visibility. Client-side domain SDK functions centralize transport details and bind each route to the shared DTO and payload contract. Server-rendered pages retain direct guarded service calls and hydrate the matching client query with its initial data. The browser submits intent and displays projected data. Neon manages credentials and sessions in its managed schema; Club Wars maintains its own application access. Images are private objects served through authorization-aware application endpoints. Neon Object Storage implements the S3 protocol; the AWS SDK communicates directly with the configured Neon branch endpoint using Neon-issued credentials. See [Neon S3 compatibility](https://neon.com/docs/storage/s3-compatibility).
 
 ## Repository map
 
@@ -49,7 +50,7 @@ The server is the authority for approval, membership, assignment, score and visi
 | [src/app/api/](../src/app/api/)                                         | HTTP route handlers for all modules, including the Neon Auth catch-all                                         |
 | [src/contracts/](../src/contracts/)                                     | Browser-safe DTOs in `models.ts`, response/error contracts in `http.ts`, strict Zod schemas in `validation.ts` |
 | [src/components/](../src/components/)                                   | Interactive reusable dashboard and fetch/mutation components                                                   |
-| [src/lib/](../src/lib/)                                                 | Typed API fetch wrapper and browser auth client                                                                |
+| [src/lib/](../src/lib/)                                                 | Typed domain SDK in `api/`, shared HTTP transport and browser auth client                                      |
 | [src/server/auth/](../src/server/auth/)                                 | Provider adapter, fresh session lookup, access policy, optional actor and page guards                          |
 | [src/server/http/](../src/server/http/)                                 | Handler wrappers, origin validation, bounded JSON parsing, response/error mapping                              |
 | [src/server/services/](../src/server/services/)                         | Transactional domain logic and pure scoring/CSV helpers                                                        |

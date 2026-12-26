@@ -12,7 +12,8 @@ import {
   useApi,
   useMutation,
 } from "@/components/api-state";
-import { api, jsonRequest } from "@/lib/api-client";
+import { paymentReviewSchema } from "@/contracts/validation";
+import { clubWarsApi } from "@/lib/api";
 
 export function AdminTeams({
   initial,
@@ -29,13 +30,21 @@ export function AdminTeams({
   const [paymentOffset, setPaymentOffset] = useState(0);
   const [paymentStatus, setPaymentStatus] =
     useState<Payment["status"]>("PENDING");
-  const teams = useApi<TeamSummary[]>(
-    `/api/admin/teams?limit=50&offset=${teamOffset}${filter ? `&approvalStatus=${filter}` : ""}`,
+  const teams = useApi(
+    clubWarsApi.admin.teams.list({
+      limit: 50,
+      offset: teamOffset,
+      approvalStatus: filter || undefined,
+    }),
     undefined,
     initial ? { data: initial.teams, nextOffset: initial.teamNext } : undefined,
   );
-  const payments = useApi<Payment[]>(
-    `/api/admin/payments?status=${paymentStatus}&limit=50&offset=${paymentOffset}`,
+  const payments = useApi(
+    clubWarsApi.admin.payments.list({
+      status: paymentStatus,
+      limit: 50,
+      offset: paymentOffset,
+    }),
     undefined,
     initial
       ? { data: initial.payments, nextOffset: initial.paymentNext }
@@ -86,13 +95,10 @@ export function AdminTeams({
             const form = new FormData(target);
             if (
               await mutation.run(() =>
-                api(
-                  "/api/admin/teams",
-                  jsonRequest("POST", {
-                    name: form.get("name"),
-                    representativeId: form.get("representativeId"),
-                  }),
-                ),
+                clubWarsApi.admin.teams.create({
+                  name: String(form.get("name") ?? ""),
+                  representativeId: String(form.get("representativeId") ?? ""),
+                }),
               )
             )
               target.reset();
@@ -171,14 +177,13 @@ function PaymentForm({
         const form = new FormData(event.currentTarget);
         if (await confirm("Save this payment review?"))
           await mutation.run(() =>
-            api(
-              `/api/admin/payments/${payment.id}`,
-              jsonRequest("PATCH", {
-                status: form.get("status"),
-                reason: form.get("reason"),
-                version: payment.version,
-              }),
-            ),
+            clubWarsApi.admin.payments.review(payment.id, {
+              status: paymentReviewSchema.shape.status.parse(
+                form.get("status"),
+              ),
+              reason: String(form.get("reason") ?? ""),
+              version: payment.version,
+            }),
           );
       }}
     >
@@ -195,7 +200,7 @@ function PaymentForm({
         </p>
         <p>
           <a
-            href={`/api/admin/payments/${payment.id}/evidence`}
+            href={clubWarsApi.admin.payments.evidence(payment.id).url}
             target="_blank"
             rel="noopener noreferrer"
           >

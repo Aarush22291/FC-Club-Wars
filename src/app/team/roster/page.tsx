@@ -13,7 +13,7 @@ export default async function RosterPage() {
   return (
     <>
       <h1>Team roster</h1>
-      <TeamRoster endpoint="/api/teams/me" initial={initial} />
+      <TeamRoster initial={initial} />
     </>
   );
 }

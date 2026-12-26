@@ -1,3 +1,6 @@
+import type { EvaluationInput } from "./requests";
+export type { EvaluationInput } from "./requests";
+
 export const roles = ["ADMIN", "JUDGE", "REP"] as const;
 export const approvalStatuses = ["PENDING", "APPROVED", "REJECTED"] as const;
 
@@ -52,10 +55,6 @@ export type Mark = {
   memberId: string;
   status: "PRESENT" | "ABSENT" | "UNMARKED";
 };
-export type EvaluationInput = {
-  scores: { criterionId: string; score: number }[];
-  version?: number;
-};
 export type Evaluation = {
   id: string;
   teamId: string;
@@ -70,6 +69,12 @@ export type LeaderboardEntry = {
   rank: number;
   score: number;
 };
+export type Leaderboard = {
+  public: boolean;
+  entries: LeaderboardEntry[];
+  updatedAt: string | null;
+};
+export type LeaderboardVisibility = Pick<Leaderboard, "public">;
 export type Payment = {
   id: string;
   teamId: string;
@@ -94,3 +99,13 @@ export type Judge = {
   isActive: boolean;
 };
 export type JudgeAssignment = { judgeId: string; teamId: string };
+
+export type JudgeTeam = Pick<TeamSummary, "id" | "name" | "logoUrl">;
+export type JudgeDashboard = {
+  round: Round | null;
+  teams: JudgeTeam[];
+  evaluations: Evaluation[];
+};
+export type RegistrationResult = { teamId: string; approvalStatus: Approval };
+export type LogoUploadResult = { logoUrl: string };
+export type PaymentUploadResult = { paymentId: string; status: "PENDING" };

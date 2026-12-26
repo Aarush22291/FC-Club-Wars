@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, Feedback } from "@/components/api-state";
-import { api, jsonRequest } from "@/lib/api-client";
+import { clubWarsApi } from "@/lib/api";
 
 export function RegisterForm({
   identity,
@@ -21,17 +21,14 @@ export function RegisterForm({
           const form = new FormData(event.currentTarget);
           if (
             await mutation.run(() =>
-              api(
-                "/api/registration",
-                jsonRequest("POST", {
-                  clubName: form.get("clubName"),
-                  repName: form.get("repName"),
-                  email: form.get("email"),
-                  ...(form.get("password")
-                    ? { password: form.get("password") }
-                    : {}),
-                }),
-              ),
+              clubWarsApi.register({
+                clubName: String(form.get("clubName") ?? ""),
+                repName: String(form.get("repName") ?? ""),
+                email: String(form.get("email") ?? ""),
+                ...(form.get("password")
+                  ? { password: String(form.get("password")) }
+                  : {}),
+              }),
             )
           ) {
             router.replace("/dashboard");

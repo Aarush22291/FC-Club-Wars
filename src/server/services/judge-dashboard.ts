@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
-import type { Me } from "@/contracts/models";
+import type { JudgeDashboard, Me } from "@/contracts/models";
 import { getDb } from "@/db";
 import { rounds, evaluations } from "@/db/schema";
 import { requireRole } from "@/server/auth/policy";
@@ -8,7 +8,7 @@ import { roundDtos } from "./rounds";
 import { judgeTeams } from "./judges";
 import { evaluationDtos } from "./evaluations";
 
-export async function judgeDashboard(actor: Me) {
+export async function judgeDashboard(actor: Me): Promise<JudgeDashboard> {
   requireRole(actor, "JUDGE");
   return getDb().transaction(
     async (tx) => {

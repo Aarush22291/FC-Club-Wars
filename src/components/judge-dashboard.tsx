@@ -1,18 +1,14 @@
 "use client";
 import Link from "next/link";
-import type { Evaluation, Round, TeamSummary } from "@/contracts/models";
+import type { JudgeDashboard as JudgeDashboardData } from "@/contracts/models";
+import { clubWarsApi } from "@/lib/api";
 import { FetchState, useApi } from "./api-state";
 import { ClubLogo } from "./club-logo";
-type Team = Pick<TeamSummary, "id" | "name" | "logoUrl">;
-export type JudgeInitial = {
-  round: Round | null;
-  teams: Team[];
-  evaluations: Evaluation[];
-};
+export type JudgeInitial = JudgeDashboardData;
 
 export function JudgeDashboard({ initial }: { initial?: JudgeInitial }) {
-  const source = useApi<JudgeInitial>(
-    "/api/judge/dashboard",
+  const source = useApi(
+    clubWarsApi.judge.dashboard(),
     undefined,
     initial ? { data: initial } : undefined,
   );

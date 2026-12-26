@@ -4,7 +4,8 @@ import { useConfirmation } from "@/components/confirmation";
 
 import { useRouter } from "next/navigation";
 import type { TeamDetail } from "@/contracts/models";
-import { api, jsonRequest } from "@/lib/api-client";
+import { approvalSchema } from "@/contracts/validation";
+import { clubWarsApi } from "@/lib/api";
 import { Feedback, FetchState, useApi, useMutation } from "./api-state";
 import { TeamRosterEditor } from "./team-roster";
 
@@ -16,9 +17,8 @@ export function AdminTeam({
   initial?: TeamDetail;
 }) {
   const confirm = useConfirmation();
-  const endpoint = `/api/admin/teams/${encodeURIComponent(teamId)}`;
-  const source = useApi<TeamDetail>(
-    endpoint,
+  const source = useApi(
+    clubWarsApi.admin.teams.detail(teamId),
     undefined,
     initial ? { data: initial } : undefined,
   );
@@ -45,13 +45,10 @@ export function AdminTeam({
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
                 await rename.run(() =>
-                  api(
-                    endpoint,
-                    jsonRequest("PATCH", {
-                      name: form.get("name"),
-                      version: source.data!.version,
-                    }),
-                  ),
+                  clubWarsApi.admin.teams.update(teamId, {
+                    name: String(form.get("name") ?? ""),
+                    version: source.data!.version,
+                  }),
                 );
               }}
             >
@@ -74,14 +71,13 @@ export function AdminTeam({
                 const form = new FormData(event.currentTarget);
                 if (await confirm("Change registration approval?"))
                   await approval.run(() =>
-                    api(
-                      `${endpoint}/approval`,
-                      jsonRequest("PATCH", {
-                        status: form.get("status"),
-                        reason: form.get("reason"),
-                        version: source.data!.version,
-                      }),
-                    ),
+                    clubWarsApi.admin.teams.reviewApproval(teamId, {
+                      status: approvalSchema.shape.status.parse(
+                        form.get("status"),
+                      ),
+                      reason: String(form.get("reason") ?? ""),
+                      version: source.data!.version,
+                    }),
                   );
               }}
             >
@@ -121,9 +117,9 @@ export function AdminTeam({
                 )
                   if (
                     await archive.run(() =>
-                      api(
-                        `${endpoint}?version=${source.data!.version}`,
-                        jsonRequest("DELETE"),
+                      clubWarsApi.admin.teams.archive(
+                        teamId,
+                        source.data!.version,
                       ),
                     )
                   ) {
@@ -139,7 +135,6 @@ export function AdminTeam({
         )}
         {source.data && (
           <TeamRosterEditor
-            endpoint={endpoint}
             team={source.data}
             loading={busy}
             refresh={source.refresh}

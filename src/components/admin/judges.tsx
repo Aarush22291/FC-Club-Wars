@@ -9,7 +9,7 @@ import {
   useApi,
   useMutation,
 } from "@/components/api-state";
-import { api, jsonRequest } from "@/lib/api-client";
+import { clubWarsApi } from "@/lib/api";
 
 export function JudgesPage({
   initial,
@@ -22,18 +22,18 @@ export function JudgesPage({
   };
 }) {
   const confirm = useConfirmation();
-  const judges = useApi<Judge[]>(
-    "/api/admin/judges",
+  const judges = useApi(
+    clubWarsApi.admin.judges.list(),
     undefined,
     initial ? { data: initial.judges } : undefined,
   );
-  const teams = useApi<TeamSummary[]>(
-    "/api/admin/teams?approvalStatus=APPROVED",
+  const teams = useApi(
+    clubWarsApi.admin.teams.list({ approvalStatus: "APPROVED" }),
     undefined,
     initial ? { data: initial.teams } : undefined,
   );
-  const assignments = useApi<JudgeAssignment[]>(
-    "/api/admin/judge-assignments",
+  const assignments = useApi(
+    clubWarsApi.admin.assignments.list(),
     undefined,
     initial ? { data: initial.assignments, etag: initial.etag } : undefined,
   );
@@ -59,10 +59,9 @@ export function JudgesPage({
             const form = new FormData(target);
             if (
               await provision.run(() =>
-                api(
-                  "/api/admin/judges",
-                  jsonRequest("POST", { userId: form.get("userId") }),
-                ),
+                clubWarsApi.admin.judges.provision({
+                  userId: String(form.get("userId") ?? ""),
+                }),
               )
             )
               target.reset();
@@ -105,13 +104,10 @@ export function JudgesPage({
                   }
                   if (await confirm("Apply the selected team assignments?"))
                     await mapping.run(() =>
-                      api("/api/admin/judge-assignments", {
-                        ...jsonRequest("PUT", { assignments: saved }),
-                        headers: {
-                          "Content-Type": "application/json",
-                          "If-Match": assignments.etag ?? "",
-                        },
-                      }),
+                      clubWarsApi.admin.assignments.replace(
+                        { assignments: saved },
+                        assignments.etag ?? "",
+                      ),
                     );
                 }}
               >
@@ -179,12 +175,7 @@ function JudgeRow({
         disabled={!judge.isActive || mutation.pending}
         onClick={async () => {
           if (await confirm("Revoke judge access?"))
-            void mutation.run(() =>
-              api(
-                `/api/admin/judges/${encodeURIComponent(judge.id)}`,
-                jsonRequest("DELETE"),
-              ),
-            );
+            void mutation.run(() => clubWarsApi.admin.judges.revoke(judge.id));
         }}
       >
         Revoke access

@@ -3,19 +3,26 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { apiResult, ClientApiError } from "@/lib/api-client";
+import { ClientApiError, type ApiQuery } from "@/lib/api";
 
 export function useApi<T>(
-  path: string | null,
+  query: ApiQuery<T> | null,
   retainOnError?: (error: Error) => boolean,
   initial?: { data: T; etag?: string | null; nextOffset?: number | null },
 ) {
+  const path = query?.key ?? null;
+  // Query descriptors are cheap to recreate on each render. Only their stable
+  // key changes the resource identity, while the effect uses the current loader.
+  const fetchQuery = useEffectEvent((signal: AbortSignal) =>
+    query!.fetch({ signal }),
+  );
   const initialPath = useRef(path);
   const hasInitial = useRef(initial !== undefined);
   const [result, setResult] = useState<{
@@ -75,7 +82,7 @@ export function useApi<T>(
     if (revision === 0 && initialPath.current === path && hasInitial.current)
       return;
     const controller = new AbortController();
-    apiResult<T>(path, { signal: controller.signal })
+    fetchQuery(controller.signal)
       .then(({ data, etag, nextOffset }) => {
         if (!controller.signal.aborted)
           setResult({ path, revision, data, etag, nextOffset, error: null });

@@ -10,7 +10,7 @@ import {
   useApi,
   useMutation,
 } from "@/components/api-state";
-import { api, jsonRequest } from "@/lib/api-client";
+import { clubWarsApi } from "@/lib/api";
 
 type CriterionDraft = { name: string; maxScore: number };
 function CriteriaFields({
@@ -94,8 +94,8 @@ function criteriaFrom(form: FormData) {
   }));
 }
 export function RoundsPage({ initial }: { initial?: Round[] }) {
-  const source = useApi<Round[]>(
-    "/api/admin/rounds",
+  const source = useApi(
+    clubWarsApi.admin.rounds.list(),
     undefined,
     initial ? { data: initial } : undefined,
   );
@@ -114,14 +114,11 @@ export function RoundsPage({ initial }: { initial?: Round[] }) {
             const form = new FormData(event.currentTarget);
             if (
               await create.run(() =>
-                api(
-                  "/api/admin/rounds",
-                  jsonRequest("POST", {
-                    name: form.get("name"),
-                    order: Number(form.get("order")),
-                    criteria: criteriaFrom(form),
-                  }),
-                ),
+                clubWarsApi.admin.rounds.create({
+                  name: String(form.get("name") ?? ""),
+                  order: Number(form.get("order")),
+                  criteria: criteriaFrom(form),
+                }),
               )
             )
               setFormVersion((v) => v + 1);
@@ -198,15 +195,14 @@ function RoundEditor({
             )
           )
             void activation.run(() =>
-              api(
-                `/api/admin/rounds/${round.id}/${round.isActive ? "deactivate" : "activate"}`,
-                jsonRequest("POST", {
-                  version: round.version,
-                  expectedActive: active
-                    ? { id: active.id, version: active.version }
-                    : null,
-                }),
-              ),
+              (round.isActive
+                ? clubWarsApi.admin.rounds.deactivate
+                : clubWarsApi.admin.rounds.activate)(round.id, {
+                version: round.version,
+                expectedActive: active
+                  ? { id: active.id, version: active.version }
+                  : null,
+              }),
             );
         }}
       >
@@ -220,17 +216,14 @@ function RoundEditor({
           const form = new FormData(event.currentTarget);
           if (
             await edit.run(() =>
-              api(
-                `/api/admin/rounds/${round.id}`,
-                jsonRequest("PATCH", {
-                  name: form.get("name"),
-                  order: Number(form.get("order")),
-                  ...(replace && !round.isActive
-                    ? { criteria: criteriaFrom(form) }
-                    : {}),
-                  version: round.version,
-                }),
-              ),
+              clubWarsApi.admin.rounds.update(round.id, {
+                name: String(form.get("name") ?? ""),
+                order: Number(form.get("order")),
+                ...(replace && !round.isActive
+                  ? { criteria: criteriaFrom(form) }
+                  : {}),
+                version: round.version,
+              }),
             )
           )
             setReplace(false);
@@ -279,9 +272,7 @@ function RoundEditor({
         disabled={round.isActive || busy}
         onClick={async () => {
           if (await confirm("Remove this unscored round?"))
-            void remove.run(() =>
-              api(`/api/admin/rounds/${round.id}`, jsonRequest("DELETE")),
-            );
+            void remove.run(() => clubWarsApi.admin.rounds.remove(round.id));
         }}
       >
         Remove round

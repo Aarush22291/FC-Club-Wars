@@ -10,7 +10,7 @@ import {
   useApi,
   useMutation,
 } from "@/components/api-state";
-import { api, jsonRequest } from "@/lib/api-client";
+import { clubWarsApi } from "@/lib/api";
 
 export function AttendancePage({
   initial,
@@ -30,17 +30,14 @@ export function AttendancePage({
   };
   const [day, setDay] = useState<Day>(1);
   const [teamId, setTeamId] = useState("");
-  const teams = useApi<TeamSummary[]>(
-    "/api/admin/teams",
+  const teams = useApi(
+    clubWarsApi.admin.teams.list(),
     undefined,
     initial ? { data: initial.teams } : undefined,
   );
-  const query = new URLSearchParams({
-    day: String(day),
-    ...(teamId ? { teamId } : {}),
-  }).toString();
-  const source = useApi<AttendanceTeam[]>(
-    `/api/admin/attendance?${query}`,
+  const filter = { day, teamId: teamId || undefined };
+  const source = useApi(
+    clubWarsApi.admin.attendance.list(filter),
     undefined,
     initial ? { data: initial.attendance } : undefined,
   );
@@ -80,7 +77,9 @@ export function AttendancePage({
           </option>
         ))}
       </select>
-      <a href={`/api/admin/attendance/export?${query}`}>Export Day {day} CSV</a>
+      <a href={clubWarsApi.admin.attendance.exportCsv(filter).url}>
+        Export Day {day} CSV
+      </a>
       <FetchState {...source} onRetry={source.refresh}>
         {source.data?.length === 0 && <p>No rosters for this filter.</p>}
         {source.data?.map((team) => (
@@ -125,18 +124,15 @@ function AttendanceForm({
             event.preventDefault();
             if (
               await mutation.run(() =>
-                api(
-                  "/api/admin/attendance",
-                  jsonRequest("PUT", {
-                    teamId: team.teamId,
-                    day: team.day,
-                    version: team.version,
-                    marks: Object.entries(marks).map(([memberId, status]) => ({
-                      memberId,
-                      status,
-                    })),
-                  }),
-                ),
+                clubWarsApi.admin.attendance.mark({
+                  teamId: team.teamId,
+                  day: team.day,
+                  version: team.version,
+                  marks: Object.entries(marks).map(([memberId, status]) => ({
+                    memberId,
+                    status,
+                  })),
+                }),
               )
             ) {
               setMarks({});

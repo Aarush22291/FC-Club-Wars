@@ -23,7 +23,7 @@ Use `club-wars-implementation-plan/01_PROJECT_CONTEXT.md` and `club-wars-impleme
 - Mark modules that deal with credentials, provider sessions, DB or sensitive services with `import "server-only"`. Keep DTOs and validation schemas free of server dependencies. Prefer `import type` for DTOs.
 - Follow the current HTTP envelope and strict Zod schemas. Validate path/query fields and body independently. Use the shared origin and role wrappers.
 - Perform authorization, resource state checks and updates in the same transaction when a write touches relational invariants. Follow existing team/event lock ordering, version checks and FK constraints. Keep SQL parameterized and errors safe.
-- Use existing frontend components and API utilities. Preserve functionality and responsive behavior of other owners' screens.
+- Use existing frontend components and the typed domain SDK in `src/lib/api`; keep endpoint strings, method/body serialization and response schemas centralized there. Preserve functionality and responsive behavior of other owners' screens.
 - Store secrets in Doppler; `.gitignore` excludes local env/demo files. Never include secret values, real participant records or payment screenshots in fixtures, commits or console logs. Keep new dependencies and cross-module changes purposeful.
 
 ## Implementing a feature
@@ -59,7 +59,7 @@ export const PATCH = protectedRoute<{ teamId: string }>(
 );
 ```
 
-5. Wire consumers with `api<T>`, `jsonRequest` and shared UI feedback. Handle failure, reload and stale versions; use the [integration guide](FRONTEND_INTEGRATION.md).
+5. Add the operation in the domain SDK under `src/lib/api`, bind its Zod-derived input and shared response schema, then wire consumers with `useApi`, `useMutation` and shared UI feedback. Handle failure, reload and stale versions; use the [integration guide](FRONTEND_INTEGRATION.md).
 6. Exercise normal behavior, unauthorized and cross-role access, invalid shapes, race/stale requests, and historical/archived edge cases. Add targeted coverage for changed rules.
 7. Update the relevant docs, including API method/type/status and business constraints. Keep plan decision status and phase evidence aligned with actual behavior.
 8. Run quality/integration checks and record results with the changed routes, migration effects, assumptions and remaining review gates.
@@ -68,14 +68,15 @@ export const PATCH = protectedRoute<{ teamId: string }>(
 
 Run the commands in [getting started](GETTING_STARTED.md#quality-commands) before handoff. The isolated integration suite needs a loopback owner connection with CREATEDB/CREATEROLE, psql, OpenSSL and a built app. It creates, migrates, seeds and drops a new scratch database and restricted runtime role per run. The CI [workflow](../.github/workflows/backend-ci.yml) implements the same gates.
 
-| Test location                                                                    | Coverage and extension                                                                                                                  |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| [foundation.test.ts](../tests/foundation.test.ts)                                | Actor role, approval, route policy, origin, invalid payload and error envelope; extend for auth/HTTP helpers.                           |
-| [domain.test.ts](../tests/domain.test.ts)                                        | Score validation/rank normalization, CSV escaping and image sanitation; use pure deterministic fixtures.                                |
-| [foundation.integration.ts](../tests/foundation.integration.ts)                  | Built-app HTTP tests with real PostgreSQL and provider/storage stubs; validates registration, role access, rosters and payment.         |
-| [event.integration-cases.ts](../tests/event.integration-cases.ts)                | Attendance, rounds, judges, evaluation editing and visibility including concurrency and stale writes; called by foundation integration. |
-| [smoke-neon.ts](../scripts/smoke-neon.ts), [smoke-ui.ts](../scripts/smoke-ui.ts) | Real dev provider/storage and optional Chrome flow, synthetic data only.                                                                |
-| [load-leaderboard.ts](../scripts/load-leaderboard.ts)                            | Explicit concurrency/duration harness against a published synthetic dev/staging board.                                                  |
+| Test location                                                                    | Coverage and extension                                                                                                                                                                  |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [foundation.test.ts](../tests/foundation.test.ts)                                | Actor role, approval, route policy, origin, invalid payload and error envelope; extend for auth/HTTP helpers.                                                                           |
+| [api-sdk.test.ts](../tests/api-sdk.test.ts)                                      | SDK endpoint inventory, wire payload serialization, compile-time types, response schemas, pagination, ETags, uploads, downloads and errors. Add cases when adding an application route. |
+| [domain.test.ts](../tests/domain.test.ts)                                        | Score validation/rank normalization, CSV escaping and image sanitation; use pure deterministic fixtures.                                                                                |
+| [foundation.integration.ts](../tests/foundation.integration.ts)                  | Built-app HTTP tests with real PostgreSQL and provider/storage stubs; validates registration, role access, rosters and payment.                                                         |
+| [event.integration-cases.ts](../tests/event.integration-cases.ts)                | Attendance, rounds, judges, evaluation editing and visibility including concurrency and stale writes; called by foundation integration.                                                 |
+| [smoke-neon.ts](../scripts/smoke-neon.ts), [smoke-ui.ts](../scripts/smoke-ui.ts) | Real dev provider/storage and optional Chrome flow, synthetic data only.                                                                                                                |
+| [load-leaderboard.ts](../scripts/load-leaderboard.ts)                            | Explicit concurrency/duration harness against a published synthetic dev/staging board.                                                                                                  |
 
 Tests should assert backend enforcement through API paths in addition to unit logic. Keep fixtures synthetic; the harness creates a separate scratch database for every run. Do not mutate real event state for tests. Run the live smoke only in an authorized development rehearsal, and state precisely which checks actually ran.
 

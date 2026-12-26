@@ -1,10 +1,9 @@
 "use client";
 
-import { MAX_IMAGE_BYTES, MAX_IMAGE_LABEL } from "@/contracts/upload";
-import { ClientApiError } from "@/lib/api-client";
+import { MAX_IMAGE_LABEL } from "@/contracts/upload";
+import { ClientApiError, clubWarsApi } from "@/lib/api";
 import { ClubLogo } from "./club-logo";
 import type { TeamDetail } from "@/contracts/models";
-import { api } from "@/lib/api-client";
 import { FetchState, Feedback, useApi, useMutation } from "./api-state";
 
 export function TeamSummary({
@@ -14,8 +13,8 @@ export function TeamSummary({
   settings?: boolean;
   initial?: TeamDetail;
 }) {
-  const source = useApi<TeamDetail>(
-    "/api/teams/me",
+  const source = useApi(
+    clubWarsApi.team.detail(),
     undefined,
     initial ? { data: initial } : undefined,
   );
@@ -88,22 +87,15 @@ function AssetForm({
         if (
           await mutation.run(() => {
             const file = form.get("file");
-            if (file instanceof File && file.size > MAX_IMAGE_BYTES)
+            if (!(file instanceof File))
               throw new ClientApiError(
-                413,
+                422,
                 "UPLOAD_INVALID",
-                `Choose an image up to ${MAX_IMAGE_LABEL}.`,
+                "Choose one image file.",
               );
-            if (
-              file instanceof File &&
-              !["image/jpeg", "image/png", "image/webp"].includes(file.type)
-            )
-              throw new ClientApiError(
-                415,
-                "UPLOAD_INVALID",
-                "Use a JPEG, PNG or WebP image.",
-              );
-            return api(`/api/teams/me/${kind}`, { method: "POST", body: form });
+            return kind === "logo"
+              ? clubWarsApi.team.uploadLogo(file)
+              : clubWarsApi.team.uploadPayment(file);
           })
         )
           target.reset();

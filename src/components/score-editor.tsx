@@ -4,23 +4,22 @@ import { useConfirmation } from "@/components/confirmation";
 
 import { useState, useRef } from "react";
 import Link from "next/link";
-import type { Evaluation, Round } from "@/contracts/models";
-import { api, ClientApiError, jsonRequest } from "@/lib/api-client";
+import type { Evaluation, JudgeDashboard, Round } from "@/contracts/models";
+import { clubWarsApi, ClientApiError } from "@/lib/api";
 import { Feedback, FetchState, useApi, useMutation } from "./api-state";
-import type { JudgeInitial } from "./judge-dashboard";
 
 export function ScoreEditor({
   teamId,
   initial,
 }: {
   teamId: string;
-  initial?: JudgeInitial;
+  initial?: JudgeDashboard;
 }) {
   const confirm = useConfirmation();
   const dirty = useRef(false);
   const [draftRevision, setDraftRevision] = useState(0);
-  const source = useApi<JudgeInitial>(
-    "/api/judge/dashboard",
+  const source = useApi(
+    clubWarsApi.judge.dashboard(),
     undefined,
     initial ? { data: initial } : undefined,
   );
@@ -84,7 +83,7 @@ function ScoreEditorSession({
   source,
   ...props
 }: ScoreSessionProps & {
-  source: ReturnType<typeof useApi<JudgeInitial>>;
+  source: ReturnType<typeof useApi<JudgeDashboard>>;
 }) {
   const mutation = useMutation(source.refresh);
   return (
@@ -149,16 +148,13 @@ function ScoreForm({
                   "VALIDATION_ERROR",
                   "Enter a score for every criterion.",
                 );
-              return api(
-                `/api/judge/evaluations/${encodeURIComponent(teamId)}/${encodeURIComponent(round.id)}`,
-                jsonRequest("PUT", {
-                  scores: round.criteria.map((criterion) => ({
-                    criterionId: criterion.id,
-                    score: Number(scores[criterion.id]),
-                  })),
-                  ...(saved ? { version: saved.version } : {}),
-                }),
-              );
+              return clubWarsApi.judge.submit(teamId, round.id, {
+                scores: round.criteria.map((criterion) => ({
+                  criterionId: criterion.id,
+                  score: Number(scores[criterion.id]),
+                })),
+                ...(saved ? { version: saved.version } : {}),
+              });
             })
           )
             onDirty(false);

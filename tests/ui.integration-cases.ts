@@ -38,7 +38,16 @@ export async function exerciseReviewUi(
   }
 
   try {
-    const rep = await pageFor("fixture-new-rep");
+    const rep = await pageFor();
+    await rep.goto(`${baseUrl}/login`);
+    await rep
+      .getByLabel("Email", { exact: true })
+      .fill("sdk-rep@example.invalid");
+    await rep.getByLabel("Password", { exact: true }).fill("fixture-password");
+    await rep.getByRole("button", { name: "Sign in", exact: true }).click();
+    await rep
+      .getByRole("heading", { name: "Team dashboard", exact: true })
+      .waitFor();
     await rep.goto(`${baseUrl}/team/settings`);
     const logo = rep.getByRole("img", { name: "Club logo" });
     await logo.waitFor();
@@ -258,6 +267,10 @@ export async function exerciseReviewUi(
       .getByText("Leaderboard not available.", { exact: true })
       .waitFor();
     assert.equal(await publicBoard.getByRole("table").count(), 0);
+    await rep.getByRole("button", { name: "Sign out", exact: true }).click();
+    await rep.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
+    await rep.goto(`${baseUrl}/team`);
+    await rep.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

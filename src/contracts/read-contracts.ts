@@ -1,9 +1,10 @@
 import { z } from "zod";
+import type * as Models from "./models";
+import { approvalStatuses, roles } from "./models";
+import { daySchema as day, versionSchema as version } from "./validation";
 
 const id = z.string();
-const version = z.number().int().positive();
-const approval = z.enum(["PENDING", "APPROVED", "REJECTED"]);
-const day = z.union([z.literal(1), z.literal(2)]);
+const approval = z.enum(approvalStatuses);
 const paymentStatus = z.enum([
   "NOT_SUBMITTED",
   "PENDING",
@@ -91,39 +92,107 @@ const judge = z.object({
   isActive: z.boolean(),
 });
 
+const me = z.object({
+  id,
+  name: z.string(),
+  role: z.enum(roles),
+  teamId: id.optional(),
+  approvalStatus: approval.optional(),
+  approvalReason: z.string().nullable().optional(),
+});
+const assignment = z.object({ judgeId: id, teamId: id });
+const judgeTeam = teamSummary.pick({ id: true, name: true, logoUrl: true });
+const judgeDashboard = z.object({
+  round: round.nullable(),
+  teams: z.array(judgeTeam),
+  evaluations: z.array(evaluation),
+});
+const visibility = board.pick({ public: true });
+const registration = z.object({ teamId: id, approvalStatus: approval });
+const logoUpload = z.object({ logoUrl: z.string() });
+const paymentUpload = z.object({ paymentId: id, status: z.literal("PENDING") });
+
+// Each endpoint binds its expected response schema explicitly, including mutations.
+export const apiResponses = {
+  me,
+  member,
+  roster,
+  teamSummary,
+  teamDetail,
+  round,
+  evaluation,
+  board,
+  payment,
+  attendance,
+  judge,
+  assignment,
+  judgeTeam,
+  judgeDashboard,
+  visibility,
+  registration,
+  logoUpload,
+  paymentUpload,
+  teams: z.array(teamSummary),
+  rounds: z.array(round),
+  activeRound: round.nullable(),
+  payments: z.array(payment),
+  attendanceList: z.array(attendance),
+  judges: z.array(judge),
+  assignments: z.array(assignment),
+  judgeTeams: z.array(judgeTeam),
+  evaluations: z.array(evaluation),
+  empty: z.undefined(),
+} satisfies { [K in keyof ResponseModels]: z.ZodType<ResponseModels[K]> };
+
+type ResponseModels = {
+  me: Models.Me;
+  member: Models.Member;
+  roster: Models.DayRoster;
+  teamSummary: Models.TeamSummary;
+  teamDetail: Models.TeamDetail;
+  round: Models.Round;
+  evaluation: Models.Evaluation;
+  board: Models.Leaderboard;
+  payment: Models.Payment;
+  attendance: Models.AttendanceTeam;
+  judge: Models.Judge;
+  assignment: Models.JudgeAssignment;
+  judgeTeam: Models.JudgeTeam;
+  judgeDashboard: Models.JudgeDashboard;
+  visibility: Models.LeaderboardVisibility;
+  registration: Models.RegistrationResult;
+  logoUpload: Models.LogoUploadResult;
+  paymentUpload: Models.PaymentUploadResult;
+  teams: Models.TeamSummary[];
+  rounds: Models.Round[];
+  activeRound: Models.Round | null;
+  payments: Models.Payment[];
+  attendanceList: Models.AttendanceTeam[];
+  judges: Models.Judge[];
+  assignments: Models.JudgeAssignment[];
+  judgeTeams: Models.JudgeTeam[];
+  evaluations: Models.Evaluation[];
+  empty: undefined;
+};
+
+// Kept for existing low-level callers. Domain operations bind these same schemas
+// directly and validate both reads and writes without a path lookup.
 const schemas: Record<string, z.ZodType> = {
-  "/api/me": z.object({
-    id,
-    name: z.string(),
-    role: z.enum(["ADMIN", "JUDGE", "REP"]),
-    teamId: id.optional(),
-    approvalStatus: approval.optional(),
-    approvalReason: z.string().nullable().optional(),
-  }),
-  "/api/teams/me": teamDetail,
-  "/api/teams/me/roster": roster,
-  "/api/admin/teams": z.array(teamSummary),
-  "/api/admin/payments": z.array(payment),
-  "/api/admin/rounds": z.array(round),
-  "/api/rounds/active": round.nullable(),
-  "/api/admin/attendance": z.array(attendance),
-  "/api/admin/judges": z.array(judge),
-  "/api/admin/judge-assignments": z.array(
-    z.object({ judgeId: id, teamId: id }),
-  ),
-  "/api/judge/teams": z.array(
-    z.object({ id, name: z.string(), logoUrl: z.string().nullable() }),
-  ),
-  "/api/judge/evaluations": z.array(evaluation),
-  "/api/judge/dashboard": z.object({
-    round: round.nullable(),
-    teams: z.array(
-      z.object({ id, name: z.string(), logoUrl: z.string().nullable() }),
-    ),
-    evaluations: z.array(evaluation),
-  }),
-  "/api/leaderboard": board,
-  "/api/admin/settings/leaderboard": z.object({ public: z.boolean() }),
+  "/api/me": apiResponses.me,
+  "/api/teams/me": apiResponses.teamDetail,
+  "/api/teams/me/roster": apiResponses.roster,
+  "/api/admin/teams": apiResponses.teams,
+  "/api/admin/payments": apiResponses.payments,
+  "/api/admin/rounds": apiResponses.rounds,
+  "/api/rounds/active": apiResponses.activeRound,
+  "/api/admin/attendance": apiResponses.attendanceList,
+  "/api/admin/judges": apiResponses.judges,
+  "/api/admin/judge-assignments": apiResponses.assignments,
+  "/api/judge/teams": apiResponses.judgeTeams,
+  "/api/judge/evaluations": apiResponses.evaluations,
+  "/api/judge/dashboard": apiResponses.judgeDashboard,
+  "/api/leaderboard": apiResponses.board,
+  "/api/admin/settings/leaderboard": apiResponses.visibility,
 };
 
 export function validApiRead(path: string, data: unknown) {

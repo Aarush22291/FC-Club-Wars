@@ -1,6 +1,6 @@
 # API reference
 
-All application handlers are under [src/app/api](../src/app/api/). This catalog describes their exported methods and actual implementations. The [shared models](../src/contracts/models.ts), [validators](../src/contracts/validation.ts) and [HTTP types](../src/contracts/http.ts) are the executable contract. Business state transitions are covered in [Business logic](BUSINESS_LOGIC.md).
+All application handlers are under [src/app/api](../src/app/api/). This catalog describes their exported methods and actual implementations. The [shared models](../src/contracts/models.ts), [validators](../src/contracts/validation.ts) and [HTTP types](../src/contracts/http.ts) are the executable contract. Business state transitions are covered in [Business logic](BUSINESS_LOGIC.md). For frontend callers use the typed [application SDK](FRONTEND_INTEGRATION.md#typed-application-sdk).
 
 ## Request and response conventions
 
@@ -64,7 +64,7 @@ All regular team, payment, attendance, judge, round and evaluation list endpoint
 | GET /api/me              | Actor                        | None                                | Me                           |
 | POST /api/registration   | Public or signed-in identity | clubName, repName, email, password? | 201 {teamId, approvalStatus} |
 
-The auth catch-all at `src/app/api/auth/[...path]/route.ts` forwards only the three allowlisted browser operations below to `getAuth().handler()` with a 64 KiB streamed body limit. Other paths return 404, unsupported methods return 405. Browser auth uses secure session cookies; the upstream `set-auth-jwt`, `set-auth-token` and `x-neon-ret-request-id` response headers are removed. New representative signup goes through `POST /api/registration`. Use [auth-client.ts](../src/lib/auth-client.ts) and [auth lifecycle](AUTHENTICATION.md) for provider response handling.
+The auth catch-all at `src/app/api/auth/[...path]/route.ts` forwards only the three allowlisted browser operations below to `getAuth().handler()` with a 64 KiB streamed body limit. Other paths return 404, unsupported methods return 405. Browser auth uses secure session cookies; the upstream `set-auth-jwt`, `set-auth-token` and `x-neon-ret-request-id` response headers are removed. New representative signup goes through `POST /api/registration`. Use the typed [auth domain](../src/lib/api/auth.ts) and [auth lifecycle](AUTHENTICATION.md) for provider response handling.
 
 ### Provider operations used by the application
 
@@ -187,15 +187,10 @@ To replace Taylor send PATCH /api/teams/me/roster/variable/00000000-0000-4000-80
 Send one multipart field named `file`. JPEG, PNG and WebP up to 4 MiB, single frame, <=20 million pixels, actual format verified. Animated images and mismatched or unsupported formats return 415. Extra multipart fields, missing files or multiple files return 422. The request limit is 4 MiB + 64 KiB multipart overhead; normalized output must also fit 4 MiB. Current approval and payment eligibility are checked before reading the image. Approved upload attempts are capped at 20 per representative per ten-minute window.
 
 ```ts
-import { api } from "@/lib/api-client";
+import { clubWarsApi } from "@/lib/api";
 
 async function sendLogo(file: File) {
-  const form = new FormData();
-  form.append("file", file);
-  return api<{ logoUrl: string }>("/api/teams/me/logo", {
-    method: "POST",
-    body: form,
-  });
+  return clubWarsApi.team.uploadLogo(file);
 }
 ```
 
@@ -499,4 +494,4 @@ An admin can read the same shape with public false for preview. Successful reads
 | 500  | INTERNAL_ERROR                   | Unexpected provider, database, storage or application failure                             |
 | 503  | INTERNAL_ERROR                   | Registration provider temporarily unavailable                                             |
 
-The browser [api client](../src/lib/api-client.ts) additionally emits NETWORK_ERROR (status 0) and REQUEST_FAILED for transport or unrecognized response failures. For a 409 reload the authoritative resource before asking the user to retry. Do not auto-merge stale scores or rosters. For frontend examples and state handling see [Frontend integration](FRONTEND_INTEGRATION.md).
+The browser [SDK transport](../src/lib/api-client.ts) additionally emits NETWORK_ERROR and REQUEST_TIMEOUT (status 0), REQUEST_FAILED for unrecognized HTTP failures, and INVALID_RESPONSE (502) for malformed successful responses. For a 409 reload the authoritative resource before asking the user to retry. Do not auto-merge stale scores or rosters. For frontend examples and state handling see [Frontend integration](FRONTEND_INTEGRATION.md).

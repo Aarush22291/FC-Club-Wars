@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { authClient } from "@/lib/auth-client";
+import { clubWarsApi } from "@/lib/api";
 
 export function SignOut() {
   const busy = useRef(false);
@@ -14,7 +14,7 @@ export function SignOut() {
     setPending(true);
     setError("");
     try {
-      const result = await authClient.signOut();
+      const result = await clubWarsApi.auth.signOut();
       if (result.error) throw new Error("Sign-out failed");
       window.location.replace("/login");
     } catch {

@@ -98,6 +98,7 @@ test(
     let signupRequests = 0;
     let authProxyRequests = 0;
     let sessionRequests = 0;
+    let freshSessionRequests = 0;
     const provider = createServer(
       { key: readFileSync(key), cert: readFileSync(certificate) },
       async (request, response) => {
@@ -127,26 +128,42 @@ test(
           url.pathname.endsWith("/sign-out")
         ) {
           authProxyRequests++;
+          let cookie: string | undefined;
+          if (url.pathname.endsWith("/sign-in/email")) {
+            const chunks: Buffer[] = [];
+            for await (const chunk of request) chunks.push(Buffer.from(chunk));
+            const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+            if (
+              input.email === "sdk-rep@example.invalid" &&
+              input.password === "fixture-password"
+            ) {
+              cookie =
+                "__Secure-neon-auth.session_token=fixture-new-rep; Path=/; Secure; HttpOnly";
+            }
+          } else {
+            cookie =
+              "__Secure-neon-auth.session_token=; Path=/; Max-Age=0; Secure; HttpOnly";
+          }
           response
             .writeHead(200, {
               "Content-Type": "application/json",
               "set-auth-jwt": "synthetic-jwt",
               "set-auth-token": "synthetic-token",
               "x-neon-ret-request-id": "fixture-request",
+              ...(cookie ? { "Set-Cookie": cookie } : {}),
             })
             .end(JSON.stringify({ success: true }));
           return;
         }
-        if (
-          !url.pathname.endsWith("/get-session") ||
-          url.searchParams.get("disableCookieCache") !== "true"
-        ) {
+        if (!url.pathname.endsWith("/get-session")) {
           response
             .writeHead(400, { "Content-Type": "application/json" })
             .end(JSON.stringify({ message: "Unexpected auth request" }));
           return;
         }
         sessionRequests++;
+        if (url.searchParams.get("disableCookieCache") === "true")
+          freshSessionRequests++;
         const id = request.headers.cookie?.match(
           /(?:^|;\s*)__Secure-neon-auth\.session_token=([^;]+)/,
         )?.[1];
@@ -406,14 +423,24 @@ test(
         ["fixture-rep-rejected", "REJECTED", "/pending"],
         ["fixture-rep-approved", "APPROVED", "/team"],
       ]) {
+        const before = freshSessionRequests;
         const result = await request("/api/me", id);
         assert.equal(result.status, 200);
+        assert.ok(
+          freshSessionRequests > before,
+          "Application actor lookup must bypass the provider cache.",
+        );
         const { data } = await result.json();
         assert.equal(data.role, "REP");
         assert.equal(data.approvalStatus, status);
+        const beforePage = freshSessionRequests;
         const denied = await request("/admin", id);
         assert.equal(denied.status, 307);
         assert.equal(denied.headers.get("location"), destination);
+        assert.ok(
+          freshSessionRequests > beforePage,
+          "Page guard must bypass the provider cache.",
+        );
       }
 
       for (const [id, role] of [
