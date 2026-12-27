@@ -8,11 +8,15 @@ The current App Router UI is a functional integration baseline. Dashboard owners
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | /                                    | [app/page.tsx](../src/app/page.tsx)                                                                                                    | Basic public home links                                |
 | /register, /login                    | [register](../src/app/register/page.tsx), [login](../src/app/login/page.tsx)                                                           | POST registration and Neon email auth                  |
+| /forgot-password, /reset-password | [password-recovery.tsx](../src/components/password-recovery.tsx) | Provider-backed reset request and completion |
+| /notifications | [notification-inbox.tsx](../src/components/notification-inbox.tsx) | Published notices and per-account read receipts |
+| /admin/notifications | [admin/notifications.tsx](../src/components/admin/notifications.tsx) | Create and schedule notices, review publication history |
+| /admin/audit | [admin/audit.tsx](../src/components/admin/audit.tsx) | Filter and inspect audit history |
 | /dashboard, /pending, /access-denied | [dashboard](../src/app/dashboard/page.tsx), [pending](../src/app/pending/page.tsx), [access denied](../src/app/access-denied/page.tsx) | Server access routing and status                       |
 | /team, /team/settings                | [team-summary.tsx](../src/components/team-summary.tsx)                                                                                 | Team details, logo/payment upload                      |
 | /team/roster                         | [team-roster.tsx](../src/components/team-roster.tsx)                                                                                   | Constant and variable rosters                          |
 | /admin, /admin/teams                 | [admin index](../src/app/admin/page.tsx), [admin teams](../src/app/admin/teams/page.tsx)                                               | Team list, creation, pending payment review            |
-| /admin/teams/{id}                    | [admin-team.tsx](../src/components/admin-team.tsx) and shared TeamRoster                                                               | Review, edit, archive, roster/member corrections       |
+| /admin/teams/{id}                    | [admin-team.tsx](../src/components/admin-team.tsx) and shared TeamRoster                                                               | Review, edit, archive, roster/member corrections, representative transfer       |
 | /admin/rounds                        | [rounds/page.tsx](../src/app/admin/rounds/page.tsx)                                                                                    | Create/edit/remove rounds and activate/deactivate      |
 | /admin/attendance                    | [attendance/page.tsx](../src/app/admin/attendance/page.tsx)                                                                            | Day roster, marks, CSV                                 |
 | /admin/judges                        | [judges/page.tsx](../src/app/admin/judges/page.tsx)                                                                                    | Judge provisioning/revocation, full assignment mapping |
@@ -33,6 +37,9 @@ The SDK uses the shared [response DTOs](../src/contracts/models.ts), [request ty
 | Domain                        | Typed operations                                                                                                                                                     |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Account                       | `me`, `register`, `auth.signIn`, `auth.signOut`, `auth.session`                                                                                                      |
+| Account recovery | `recovery.requestPasswordReset`, `recovery.resetPassword`, `recovery.representative`, `recovery.reassignRepresentative` |
+| Notifications | `notifications.list`, `notifications.markRead`, `admin.notifications.list`, `admin.notifications.create` |
+| Audit | `audit.list` |
 | Representative                | `team.detail`, `team.update`, `team.roster.day`, `team.roster.setConstants`, `team.roster.addVariable`, `team.roster.replaceVariable`, `team.roster.removeVariable`  |
 | Files                         | `team.uploadLogo`, `team.uploadPayment`, `team.logo`, `admin.payments.evidence`, `admin.attendance.exportCsv`                                                        |
 | Admin teams                   | `admin.teams.list`, `detail`, `create`, `update`, `reviewApproval`, `archive`, `updateMember`; `admin.teams.roster(teamId)` exposes the four roster write operations |
@@ -64,6 +71,21 @@ export async function addDayOneMember(name: string) {
 ```
 
 Application data and file operations accept an optional `{ signal }` to cancel an in-flight request; auth methods accept the Neon SDK's native arguments. The underlying [transport](../src/lib/api-client.ts) uses same-origin credentials, no-store, a 15-second per-request timeout and a 30-second overall paginated-read budget. It unwraps the API success envelope and throws `ClientApiError` with status, code, safe message, optional fieldErrors and requestId. An aborted request stays abortable. A network failure or timeout has status 0; an unexpected success shape is INVALID_RESPONSE (502). The low-level generic `api<T>` and `apiResult<T>` remain for legacy callers; new UI work should use the SDK.
+
+### Recovery, notifications and audit
+
+```ts
+const rep = await clubWarsApi.recovery.representative(teamId).get();
+await clubWarsApi.recovery.reassignRepresentative(teamId, {
+  representativeId: replacementProviderUserId,
+  version: rep.version,
+});
+const inbox = await clubWarsApi.notifications.list({ limit: 50, offset: 0 }).fetch();
+if (inbox.data[0]) await clubWarsApi.notifications.markRead(inbox.data[0].id);
+const history = await clubWarsApi.audit.list({ resource: "criterion_scores", limit: 50 }).fetch();
+```
+
+Refresh both team and representative state after a transfer or version conflict. Use `useApi` for inbox and audit pagination, and refresh the inbox after marking a notice read. Admins can schedule an announcement or deadline with `admin.notifications.create`; deadlines require `deadlineAt`, and all supplied timestamps include a timezone. Notices are in-app and become visible on the next eligible read after publication. Keep reset tokens in memory only, submit through `recovery.resetPassword`, and offer a generic confirmation for reset requests. See [authentication](AUTHENTICATION.md#password-recovery-and-representative-reassignment).
 
 ### Pagination and ETags
 

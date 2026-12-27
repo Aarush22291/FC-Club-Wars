@@ -8,7 +8,7 @@ Registration creates a provider identity and an app REP linked to a team. Team n
 
 `reviewApproval` in [teams.ts](../src/server/services/teams.ts) allows admins to set APPROVED or REJECTED against the latest team version and records the reviewer and time. Both statuses can be changed again by an admin, and payment review is independent. Approval is required for a representative to manage their team, including upload operations. Archive via `archiveTeam` preserves history and increments the version; the team's rep loses app access. Archived teams are excluded from normal team lists, new evaluations and leaderboard results.
 
-Admins can create a pending team for an existing eligible provider identity, rename it, review approval, adjust members/rosters and archive it. Representatives can update their logo; an attempted club rename through the rep PATCH endpoint is forbidden unless the submitted name is identical to the stored name. The current TeamSummary/TeamDetail types do not expose representative name/email or the approval reason. The only member profile field is name. Additional approved fields and identity reassignment require a coordinated contract change.
+Admins can create a pending team for an existing eligible provider identity, rename it, review approval, adjust members/rosters and archive it. Representatives can update their logo; an attempted club rename through the rep PATCH endpoint is forbidden unless the submitted name is identical to the stored name. The current TeamSummary/TeamDetail types do not expose representative name/email or the approval reason. The only member profile field is name. The administrative representative endpoint exposes the current identity ID and team version and supports transfer to an eligible existing provider identity. The former app account is revoked while all team records and approval status remain unchanged. See [authentication](AUTHENTICATION.md#password-recovery-and-representative-reassignment). Additional member fields remain an organizer decision.
 
 ## Two-day rosters (D03, D04)
 
@@ -101,7 +101,21 @@ Revocation sets isActive=false. It preserves assignments/evaluations and prevent
 5. Insert an evaluation when no previous exists and no version was supplied. If an evaluation exists, require exact version, increment and replace its criterion-score rows atomically.
 6. Return evaluation with ID, new version, updated timestamp and decimal scores. Next committed leaderboard read uses that value.
 
-Closed round submissions fail with ROUND_INACTIVE, including edits; an administrator would need to reactivate that round for an edit. The same evaluation row retains submission/update timestamps and latest scores. A historical per-revision score audit trail is not implemented.
+Closed round submissions fail with ROUND_INACTIVE, including edits; an administrator would need to reactivate that round for an edit. The same evaluation row retains submission/update timestamps and latest scores. The audit trigger records prior and resulting criterion score values on each changed score row and groups them with the evaluation revision by transaction ID.
+
+## In-app notifications
+
+Database triggers create a private team notice when registration actually transitions to APPROVED or REJECTED, or payment evidence actually transitions to REJECTED. The notice is inserted in the same transaction as the status update, so rolled-back, stale-version or repeated same-status writes produce no extra notice. Generated text is generic and leaves review reasons in their existing protected views.
+
+Admins can create ANNOUNCEMENT or DEADLINE notices with an explicit recipient audience (ALL, REP, JUDGE or ADMIN), title, message and optional publication time. The default publication time is now. Deadlines require an explicit deadline later than publication. There is no assumed tournament schedule. Scheduled notices become visible through the inbox query when their publication time arrives; no worker or external mail/SMS delivery is required for this in-app flow. The admin history includes scheduled notices and automated team notices.
+
+Every active application actor has a private inbox. Pending/rejected reps can see applicable notices, and team notices are scoped to the current team representative, including after reassignment. Read receipts are per actor and notification, idempotent, and only a visible notification can be marked read. The current actor and team ownership are rechecked within the transaction in [notifications.ts](../src/server/services/notifications.ts). No notice is broadcast to public visitors.
+
+## Centralized audit history
+
+Migration 0007 installs transactional row audit triggers on application tables for team/member/roster, payments, attendance, rounds/criteria, judges/assignments, evaluation/criterion scores, event visibility, account changes and notifications. Each record captures the database resource and row identifier, INSERT/UPDATE/DELETE operation, prior and resulting field values, actor ID and role when an authenticated mutation supplied them, timestamp and transaction ID. Shared singleton/compound operations are identifiable by transaction ID, including account revocation and reassignment together or score revision and criterion score updates together. Direct maintenance and initial registration without an authenticated application actor are recorded without an actor ID. Existing historic rows are not retroactively fabricated into events.
+
+The trigger allowlists business fields, excludes object storage keys and managed Auth data, and records logo/evidence presence instead. Read receipts and rate limits are outside this audit stream. The runtime can read history through authorized admin services but cannot directly insert, edit or delete audit entries. Failures roll back with the domain transaction. Audit records may include private member/review data, so [audit.ts](../src/server/services/audit.ts) requires a live ADMIN role; the production retention/access policy remains an owner decision.
 
 ## Leaderboard (D08–D11)
 

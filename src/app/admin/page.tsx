@@ -28,6 +28,16 @@ export default async function AdminDashboard() {
           <li>
             <Link href="/admin/leaderboard">Preview or publish rankings</Link>
           </li>
+          <li>
+            <Link href="/admin/notifications">
+              Publish announcements and deadline notices
+            </Link>
+          </li>
+          <li>
+            <Link href="/admin/audit">
+              Review administrative and scoring history
+            </Link>
+          </li>
         </ul>
       </section>
     </>

@@ -19,6 +19,7 @@ export async function exerciseReviewUi(
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
       ignoreHTTPSErrors: true,
+      extraHTTPHeaders: { "x-test-ingress-ip": "192.0.2.55" },
     });
     if (id) {
       await context.addCookies([
@@ -267,10 +268,83 @@ export async function exerciseReviewUi(
       .getByText("Leaderboard not available.", { exact: true })
       .waitFor();
     assert.equal(await publicBoard.getByRole("table").count(), 0);
+    await admin.goto(`${baseUrl}/admin/notifications`);
+    await admin
+      .getByLabel("Title", { exact: true })
+      .fill("Browser announcement fixture");
+    await admin
+      .getByLabel("Message", { exact: true })
+      .fill("A synthetic notification for browser verification.");
+    await admin
+      .getByRole("button", { name: "Create notification", exact: true })
+      .click();
+    await admin
+      .getByRole("heading", {
+        name: "Browser announcement fixture",
+        exact: true,
+      })
+      .waitFor();
+    await rep.goto(`${baseUrl}/notifications`);
+    const notice = rep
+      .locator("section")
+      .filter({
+        has: rep.getByRole("heading", {
+          name: "Browser announcement fixture",
+          exact: true,
+        }),
+      });
+    await notice
+      .getByRole("button", { name: "Mark as read", exact: true })
+      .click();
+    await notice.getByText("Read", { exact: true }).waitFor();
+    await admin.goto(`${baseUrl}/admin/audit`);
+    await admin
+      .getByLabel("Resource", { exact: true })
+      .selectOption("notifications");
+    await admin
+      .getByRole("button", { name: "Apply filters", exact: true })
+      .click();
+    const noticeAudit = admin
+      .locator("section")
+      .filter({
+        has: admin.getByRole("heading", {
+          name: "INSERT notifications",
+          exact: true,
+        }),
+      })
+      .first();
+    await noticeAudit
+      .getByText("Previous and resulting values", { exact: true })
+      .click();
+    await noticeAudit.getByText(/Browser announcement fixture/).waitFor();
     await rep.getByRole("button", { name: "Sign out", exact: true }).click();
     await rep.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
     await rep.goto(`${baseUrl}/team`);
     await rep.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
+    await rep.getByRole("link", { name: /Forgot.*password/i }).click();
+    await rep
+      .getByLabel("Email", { exact: true })
+      .fill("recovery-browser@example.invalid");
+    await rep
+      .getByRole("button", { name: "Request reset link", exact: true })
+      .click();
+    await rep.getByText(/If this email belongs to an account/).waitFor();
+    await rep.goto(`${baseUrl}/reset-password?token=synthetic-browser-token`);
+    await rep.waitForURL(`${baseUrl}/reset-password`);
+    await rep
+      .getByLabel("New password", { exact: true })
+      .fill("synthetic-browser-password");
+    await rep
+      .getByLabel("Confirm password", { exact: true })
+      .fill("synthetic-browser-password");
+    await rep
+      .getByRole("button", { name: "Reset password", exact: true })
+      .click();
+    await rep
+      .getByText("Password updated. Sign in with your new password.", {
+        exact: true,
+      })
+      .waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

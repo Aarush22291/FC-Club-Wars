@@ -19,6 +19,7 @@ export default async function TeamLayout({
           { href: "/team", title: "Overview" },
           { href: "/team/roster", title: "Roster" },
           { href: "/team/settings", title: "Club settings" },
+          { href: "/notifications", title: "Inbox" },
         ]}
       />
       <main id="main-content" tabIndex={-1}>

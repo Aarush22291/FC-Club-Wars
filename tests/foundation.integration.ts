@@ -18,6 +18,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { expiredRateLimitsQuery } from "../src/db/rate-limit-maintenance";
 import { assertRuntimePrivileges } from "../scripts/runtime-privileges";
 import { exerciseEventRoutes } from "./event.integration-cases";
+import { exerciseNotificationRoutes } from "./notification.integration-cases";
+import { exerciseAuditRoutes } from "./audit.integration-cases";
+import { exerciseRecoveryRoutes } from "./recovery.integration-cases";
 
 const fixtureIds = new Set([
   "fixture-admin",
@@ -31,6 +34,11 @@ const fixtureIds = new Set([
   "fixture-other-judge",
   "fixture-admin-created-rep",
   "fixture-admin-created-judge",
+  "fixture-notification-rep",
+  "fixture-recovery-target",
+  "fixture-recovery-other",
+  "fixture-recovery-staff",
+  "fixture-recovery-revoked",
 ]);
 
 test(
@@ -99,10 +107,78 @@ test(
     let authProxyRequests = 0;
     let sessionRequests = 0;
     let freshSessionRequests = 0;
+    let recoveryRedirectOrigin = "";
+    const consumedResetTokens = new Set<string>();
+    const recoveryRequestEmails = new Set<string>();
+    let invalidRecoveryRedirects = 0;
     const provider = createServer(
       { key: readFileSync(key), cert: readFileSync(certificate) },
       async (request, response) => {
         const url = new URL(request.url!, "https://localhost");
+        if (url.pathname.endsWith("/request-password-reset")) {
+          const chunks: Buffer[] = [];
+          for await (const chunk of request) chunks.push(Buffer.from(chunk));
+          const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          recoveryRequestEmails.add(input.email);
+          if (input.redirectTo !== `${recoveryRedirectOrigin}/reset-password`) {
+            invalidRecoveryRedirects++;
+            response.writeHead(400, { "Content-Type": "application/json" }).end(
+              JSON.stringify({
+                code: "INVALID_REDIRECT",
+                message: "Unexpected recovery redirect",
+              }),
+            );
+            return;
+          }
+          const status =
+            input.email === "recovery-failure@example.invalid"
+              ? 503
+              : input.email === "recovery-unknown@example.invalid"
+                ? 404
+                : 200;
+          response
+            .writeHead(status, { "Content-Type": "application/json" })
+            .end(
+              JSON.stringify(
+                status === 200
+                  ? { status: true, message: "Check your email" }
+                  : {
+                      code: "PROVIDER_FAILURE",
+                      message: "Synthetic recovery response",
+                    },
+              ),
+            );
+          return;
+        }
+        if (url.pathname.endsWith("/reset-password")) {
+          const chunks: Buffer[] = [];
+          for await (const chunk of request) chunks.push(Buffer.from(chunk));
+          const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          const valid =
+            ["synthetic-recovery-token", "synthetic-browser-token"].includes(
+              input.token,
+            ) &&
+            !consumedResetTokens.has(input.token) &&
+            typeof input.newPassword === "string" &&
+            input.newPassword.length >= 8;
+          if (valid) consumedResetTokens.add(input.token);
+          const status =
+            input.token === "synthetic-outage-token" ? 503 : valid ? 200 : 400;
+          response
+            .writeHead(status, { "Content-Type": "application/json" })
+            .end(
+              JSON.stringify(
+                status === 200
+                  ? { status: true }
+                  : {
+                      code:
+                        status === 503 ? "PROVIDER_FAILURE" : "INVALID_TOKEN",
+                      message: "Synthetic recovery response",
+                    },
+              ),
+            );
+          return;
+        }
         if (url.pathname.endsWith("/sign-up/email")) {
           signupRequests++;
           const chunks: Buffer[] = [];
@@ -328,6 +404,7 @@ test(
         browserProxy!.listen(0, "127.0.0.1", resolve),
       );
       const appOrigin = `https://127.0.0.1:${(browserProxy.address() as AddressInfo).port}`;
+      recoveryRedirectOrigin = appOrigin;
       app = spawn(
         process.execPath,
         [
@@ -610,6 +687,13 @@ test(
         );
       }
       await exerciseEventRoutes(baseUrl, appOrigin, objects, pool);
+      await exerciseNotificationRoutes(baseUrl, appOrigin, pool);
+      await exerciseAuditRoutes(baseUrl, pool, runtimeUrl.toString());
+      await exerciseRecoveryRoutes(baseUrl, appOrigin, pool);
+      assert.equal(invalidRecoveryRedirects, 0, "Recovery redirects must use only the configured origin.");
+      assert.ok(recoveryRequestEmails.has("recovery-known@example.invalid"));
+      assert.ok(recoveryRequestEmails.has("recovery-unknown@example.invalid"));
+      assert.ok(consumedResetTokens.has("synthetic-recovery-token"));
     } catch (error) {
       console.error("Isolated Next.js logs on failure:\n" + appLogs);
       throw error;

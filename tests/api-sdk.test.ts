@@ -29,6 +29,12 @@ import type {
   RoundCreateInput,
   RoundUpdateInput,
 } from "../src/contracts/requests";
+import type {
+  AdminNotification,
+  Notification,
+  NotificationCreateInput,
+} from "../src/contracts/notifications";
+import type { AuditEvent } from "../src/contracts/audit";
 
 const teamId = "00000000-0000-4000-8000-000000000001";
 const memberId = "00000000-0000-4000-8000-000000000002";
@@ -38,6 +44,56 @@ const paymentId = "00000000-0000-4000-8000-000000000005";
 const judgeId = "neon/user with space?";
 const now = "2027-01-01T10:00:00.000Z";
 const tag = '"synthetic-etag"';
+const recoveryRequest = { email: "recovery-fixture@example.invalid" };
+const recoveryReset = {
+  token: "synthetic-reset-token",
+  newPassword: "synthetic-password",
+};
+const representative = {
+  representativeId: "fixture-representative",
+  version: 4,
+};
+const notice: Notification = {
+  id: memberId,
+  kind: "DEADLINE",
+  title: "Fixture deadline",
+  message: "A synthetic event deadline.",
+  publishAt: now,
+  deadlineAt: "2027-01-02T10:00:00.000Z",
+  readAt: null,
+};
+const adminNotice: AdminNotification = {
+  id: notice.id,
+  kind: notice.kind,
+  title: notice.title,
+  message: notice.message,
+  publishAt: notice.publishAt,
+  deadlineAt: notice.deadlineAt,
+  audience: "REP",
+  teamId: null,
+  createdBy: "fixture-admin",
+  createdAt: now,
+};
+const noticeInput: NotificationCreateInput = {
+  kind: "DEADLINE",
+  audience: "REP",
+  title: notice.title,
+  message: notice.message,
+  publishAt: notice.publishAt,
+  deadlineAt: adminNotice.deadlineAt!,
+};
+const auditEntry: AuditEvent = {
+  id: roundId,
+  actorId: "fixture-admin",
+  actorRole: "ADMIN",
+  action: "UPDATE",
+  resource: "teams",
+  resourceId: teamId,
+  before: { approval_status: "PENDING", version: 1 },
+  after: { approval_status: "APPROVED", version: 2 },
+  transactionId: "123",
+  createdAt: now,
+};
 const member: Member = { id: memberId, name: "Member", version: 2 };
 const roster: DayRoster = {
   day: 1,
@@ -447,6 +503,72 @@ const jsonOperations: OperationCase[] = [
     body: { public: true },
     data: { public: true },
     execute: () => api.admin.leaderboard.setVisibility({ public: true }),
+  },
+  {
+    path: "/api/account/password-recovery/request",
+    method: "POST",
+    body: recoveryRequest,
+    data: { accepted: true },
+    execute: () => api.recovery.requestPasswordReset(recoveryRequest),
+  },
+  {
+    path: "/api/account/password-recovery/reset",
+    method: "POST",
+    body: recoveryReset,
+    data: { reset: true },
+    execute: () => api.recovery.resetPassword(recoveryReset),
+  },
+  {
+    path: `/api/admin/teams/${teamId}/representative`,
+    data: representative,
+    execute: () => api.recovery.representative(teamId).get(),
+  },
+  {
+    path: `/api/admin/teams/${teamId}/representative`,
+    method: "PATCH",
+    body: { representativeId: representative.representativeId, version: 3 },
+    data: representative,
+    execute: () =>
+      api.recovery.reassignRepresentative(teamId, {
+        representativeId: representative.representativeId,
+        version: 3,
+      }),
+  },
+  {
+    path: "/api/notifications?limit=10&offset=0",
+    data: [notice],
+    execute: () => api.notifications.list({ limit: 10, offset: 0 }).get(),
+  },
+  {
+    path: `/api/notifications/${memberId}/read`,
+    method: "PUT",
+    data: { id: memberId, readAt: now },
+    execute: () => api.notifications.markRead(memberId),
+  },
+  {
+    path: "/api/admin/notifications",
+    data: [adminNotice],
+    execute: () => api.admin.notifications.list().get(),
+  },
+  {
+    path: "/api/admin/notifications",
+    method: "POST",
+    body: noticeInput,
+    data: adminNotice,
+    execute: () => api.admin.notifications.create(noticeInput),
+  },
+  {
+    path: `/api/admin/audit?action=UPDATE&limit=5&resource=teams&resourceId=${teamId}`,
+    data: [auditEntry],
+    execute: () =>
+      api.audit
+        .list({
+          resource: "teams",
+          resourceId: teamId,
+          action: "UPDATE",
+          limit: 5,
+        })
+        .get(),
   },
 ];
 

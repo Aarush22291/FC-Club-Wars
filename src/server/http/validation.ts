@@ -57,10 +57,11 @@ export async function readBoundedBody(
 export async function readJson<T extends z.ZodType>(
   request: Request,
   schema: T,
+  maximum = 1024 * 1024,
 ): Promise<z.output<T>> {
   if (mediaType(request) !== "application/json")
     throw new ApiError(415, "VALIDATION_ERROR", "Use application/json.");
-  const bytes = await readBoundedBody(request, 1024 * 1024);
+  const bytes = await readBoundedBody(request, maximum);
   let input: unknown;
   try {
     input = JSON.parse(bytes.toString("utf8"));

@@ -6,6 +6,9 @@ import { authApi } from "./auth";
 import { judgeApi } from "./judge";
 import { mutate, query } from "./operations";
 import { teamApi } from "./teams";
+import { recoveryApi } from "./recovery";
+import { adminNotificationApi, notificationApi } from "./notifications";
+import { auditApi } from "./audit";
 
 const leaderboardPath = "/api/leaderboard";
 
@@ -16,7 +19,10 @@ export const clubWarsApi = {
   register: (input: RegistrationInput, options?: ApiRequestOptions) =>
     mutate("/api/registration", "POST", responses.registration, input, options),
   team: teamApi,
-  admin: adminApi,
+  admin: { ...adminApi, notifications: adminNotificationApi },
+  recovery: recoveryApi,
+  notifications: notificationApi,
+  audit: auditApi,
   judge: judgeApi,
   rounds: { active: () => query("/api/rounds/active", responses.activeRound) },
   leaderboard: {
@@ -35,3 +41,6 @@ export type {
 export type { ApiQuery, BinaryResource, Pagination } from "./operations";
 export type { AttendanceFilter, PaymentFilters, TeamFilters } from "./admin";
 export type * from "@/contracts/requests";
+export type * from "@/contracts/recovery";
+export type * from "@/contracts/notifications";
+export type * from "@/contracts/audit";

@@ -61,7 +61,7 @@ For a separate environment, create or select the appropriate Doppler config, obt
 
 ## Database and sample accounts
 
-The shared development branch previously had migrations 0000–0002 applied. Migrations 0003–0006 and updated runtime grants are checked in for review and need to be applied before release preflight. For a fresh approved development branch, review schema changes and apply them with the direct URL from that branch's Doppler config.
+The shared development branch previously had migrations 0000–0002 applied. Migrations 0003–0007 and updated runtime grants are checked in for review and need to be applied before release preflight. For a fresh approved development branch, review schema changes and apply them with the direct URL from that branch's Doppler config.
 
 ```sh
 doppler run -- pnpm db:migrate

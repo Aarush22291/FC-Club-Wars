@@ -8,7 +8,10 @@ export default async function Login({
   const requested = (await searchParams).returnTo;
   const returnTo =
     typeof requested === "string" &&
-    /^\/(admin|team|judge|pending|dashboard)(?:\/[^?#\\]*)?$/.test(requested)
+    (/^\/(admin|team|judge|pending|dashboard)(?:\/[^?#\\]*)?$/.test(
+      requested,
+    ) ||
+      requested === "/notifications")
       ? requested
       : "/dashboard";
   return (

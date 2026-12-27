@@ -69,6 +69,9 @@ export function LoginForm({ returnTo }: { returnTo: string }) {
         </button>
       </form>
       <p>
+        <Link href="/forgot-password">Forgot password?</Link>
+      </p>
+      <p>
         <Link href="/register">Register your club</Link>
       </p>
     </>

@@ -22,6 +22,9 @@ export default async function AdminLayout({
           { href: "/admin/attendance", title: "Attendance" },
           { href: "/admin/judges", title: "Judges" },
           { href: "/admin/leaderboard", title: "Leaderboard" },
+          { href: "/admin/notifications", title: "Announcements" },
+          { href: "/admin/audit", title: "Audit log" },
+          { href: "/notifications", title: "Inbox" },
         ]}
       />
       <main id="main-content" tabIndex={-1}>

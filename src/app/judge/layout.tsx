@@ -15,7 +15,10 @@ export default async function JudgeLayout({
     <>
       <DashboardNav
         label="Judge dashboard"
-        links={[{ href: "/judge", title: "Assigned teams" }]}
+        links={[
+          { href: "/judge", title: "Assigned teams" },
+          { href: "/notifications", title: "Inbox" },
+        ]}
       />
       <main id="main-content" tabIndex={-1}>
         {children}

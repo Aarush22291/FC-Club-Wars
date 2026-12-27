@@ -1,36 +1,19 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { isIP } from "node:net";
 import type { z } from "zod";
 import type { registrationSchema } from "@/contracts/validation";
 import { getAuth } from "@/server/auth/neon";
 import { getIdentity } from "@/server/auth/session";
 import { ApiError } from "@/server/http/errors";
+import { trustedClientIp } from "@/server/http/client-ip";
 import { registerTeam } from "./teams";
 import { limitBucket, maybePruneRateLimits } from "./rate-limit";
 
-// Trust client addresses only from a platform or explicitly configured ingress
-// that overwrites this header. Never use an arbitrary X-Forwarded-For value.
-function trustedClientIp(request: Request): string | undefined {
-  const header =
-    process.env.REGISTRATION_CLIENT_IP_HEADER ||
-    (process.env.VERCEL === "1" ? "x-vercel-forwarded-for" : undefined);
-  if (!header && process.env.NODE_ENV !== "production") return undefined;
-  const value = header ? request.headers.get(header)?.trim() : undefined;
-  if (!value || !isIP(value)) {
-    // A configured ingress must attach a verified address; do not silently
-    // bypass its quota when the header is missing or malformed.
-    throw new ApiError(
-      503,
-      "INTERNAL_ERROR",
-      "Registration is temporarily unavailable.",
-    );
-  }
-  return value;
-}
-
 async function limitAnonymousRegistration(email: string, request: Request) {
-  const ip = trustedClientIp(request);
+  const ip = trustedClientIp(
+    request,
+    "Registration is temporarily unavailable.",
+  );
   if (ip) {
     await limitBucket(
       `ip:${createHash("sha256").update(ip).digest("hex")}`,

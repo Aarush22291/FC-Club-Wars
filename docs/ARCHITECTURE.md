@@ -76,6 +76,10 @@ Consider `POST /api/teams/me/roster/variable` in [route.ts](../src/app/api/teams
 
 Reads may use repeatable-read, read-only transactions when assembling multiple related rows (team details, rounds, attendance, evaluation history). The leaderboard first checks visibility and current admin access against a PostgreSQL MVCC snapshot, then reuses a matching in-process result or coalesces a fresh ranking query. Auth provider routes, binary downloads and HTTP 204 responses have their own response formats.
 
+## Account recovery, notices and audit
+
+Password resets delegate token issuance and consumption to Neon Auth through rate-limited application endpoints. A separate administrator-only service transfers team ownership in an app transaction. PostgreSQL generates approval/payment notices and records audited business mutations in the same transaction as the originating change. The in-app inbox filters by current role, team ownership and publication time. Administrator audit reads use a dedicated paged service. These modules use the same shared Zod contracts, typed client SDK and live role checks as other features. See [authentication](AUTHENTICATION.md), [business logic](BUSINESS_LOGIC.md) and [database](DATABASE.md).
+
 ## Architectural choices and rationale
 
 - **Modular monolith.** App Router handlers delegate to domain services. This minimizes separate service deployment and cross-origin configuration while keeping business logic reusable inside the server.

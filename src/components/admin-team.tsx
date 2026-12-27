@@ -22,16 +22,25 @@ export function AdminTeam({
     undefined,
     initial ? { data: initial } : undefined,
   );
-  const rename = useMutation(source.refresh);
-  const approval = useMutation(source.refresh);
+  const representative = useApi(clubWarsApi.recovery.representative(teamId));
+  async function refreshTeam() {
+    await Promise.all([source.refresh(), representative.refresh()]);
+  }
+  const rename = useMutation(refreshTeam);
+  const approval = useMutation(refreshTeam);
+  const transfer = useMutation(refreshTeam);
   const archive = useMutation();
   const busy =
-    source.loading || rename.pending || approval.pending || archive.pending;
+    source.loading ||
+    rename.pending ||
+    approval.pending ||
+    archive.pending ||
+    transfer.pending;
   const router = useRouter();
   return (
     <>
       <h1>Team administration</h1>
-      <FetchState {...source} onRetry={source.refresh}>
+      <FetchState {...source} onRetry={refreshTeam}>
         {source.data && (
           <section>
             <h2>{source.data.name}</h2>
@@ -131,13 +140,83 @@ export function AdminTeam({
               Archive team
             </button>
             <Feedback {...archive} />
+            <h3>Representative account</h3>
+            <FetchState {...representative} onRetry={refreshTeam}>
+              {representative.data && (
+                <>
+                  <p>
+                    Current identity ID: {representative.data.representativeId}
+                  </p>
+                  <p>
+                    The replacement must already have a Neon Auth identity. Ask
+                    an authorized operator to create it if needed, and verify
+                    the intended representative before transferring access.
+                  </p>
+                  {representative.data.version !== source.data.version && (
+                    <p role="alert">
+                      Team details have changed.{" "}
+                      <button type="button" onClick={refreshTeam}>
+                        Reload team
+                      </button>
+                    </p>
+                  )}
+                  <form
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      const form = event.currentTarget;
+                      const data = new FormData(form);
+                      const representativeId = String(
+                        data.get("representativeId") ?? "",
+                      );
+                      const version = source.data!.version;
+                      if (
+                        !(await confirm(
+                          "Transfer this team's ownership and immediately revoke the former representative's Club Wars access?",
+                        ))
+                      )
+                        return;
+                      if (
+                        await transfer.run(() =>
+                          clubWarsApi.recovery.reassignRepresentative(teamId, {
+                            representativeId,
+                            version,
+                          }),
+                        )
+                      )
+                        form.reset();
+                    }}
+                  >
+                    <label>
+                      Replacement identity ID
+                      <input
+                        name="representativeId"
+                        required
+                        maxLength={200}
+                        autoComplete="off"
+                      />
+                    </label>
+                    <button
+                      disabled={
+                        busy ||
+                        representative.loading ||
+                        representative.data.version !== source.data.version
+                      }
+                      type="submit"
+                    >
+                      Reassign representative
+                    </button>
+                    <Feedback {...transfer} />
+                  </form>
+                </>
+              )}
+            </FetchState>
           </section>
         )}
         {source.data && (
           <TeamRosterEditor
             team={source.data}
             loading={busy}
-            refresh={source.refresh}
+            refresh={refreshTeam}
             admin
           />
         )}

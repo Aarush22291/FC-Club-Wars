@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   pgPolicy,
@@ -15,7 +16,7 @@ import {
   uniqueIndex,
   index,
 } from "drizzle-orm/pg-core";
-import { approvalStatuses, roles } from "@/contracts/models";
+import { approvalStatuses, roles, type Role } from "@/contracts/models";
 
 export const roleEnum = pgEnum("app_role", roles);
 export const approvalEnum = pgEnum("approval_status", approvalStatuses);
@@ -364,5 +365,132 @@ export const criterionScores = pgTable(
       "score_within_maximum",
       sql`${table.scoreHundredths} <= ${table.maxScoreHundredths}`,
     ),
+  ],
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind")
+      .$type<"APPROVAL" | "PAYMENT_REJECTION" | "ANNOUNCEMENT" | "DEADLINE">()
+      .notNull(),
+    audience: text("audience").$type<"ALL" | Role>().notNull(),
+    teamId: uuid("team_id").references(() => teams.id, {
+      onDelete: "restrict",
+    }),
+    title: text("title").notNull(),
+    message: text("message").notNull(),
+    publishAt: timestamp("publish_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    deadlineAt: timestamp("deadline_at", { withTimezone: true }),
+    createdBy: text("created_by").references(() => appUsers.id, {
+      onDelete: "restrict",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "notification_kind_valid",
+      sql`${table.kind} in ('APPROVAL', 'PAYMENT_REJECTION', 'ANNOUNCEMENT', 'DEADLINE')`,
+    ),
+    check(
+      "notification_audience_valid",
+      sql`${table.audience} in ('ALL', 'ADMIN', 'JUDGE', 'REP')`,
+    ),
+    check(
+      "notification_scope_valid",
+      sql`((${table.kind} in ('APPROVAL', 'PAYMENT_REJECTION') and ${table.teamId} is not null and ${table.audience} = 'REP') or (${table.kind} in ('ANNOUNCEMENT', 'DEADLINE') and ${table.teamId} is null and ${table.createdBy} is not null))`,
+    ),
+    check(
+      "notification_deadline_valid",
+      sql`((${table.kind} = 'DEADLINE' and ${table.deadlineAt} is not null and ${table.deadlineAt} > ${table.publishAt}) or (${table.kind} <> 'DEADLINE' and ${table.deadlineAt} is null))`,
+    ),
+    check(
+      "notification_text_valid",
+      sql`length(trim(${table.title})) between 1 and 120 and length(trim(${table.message})) between 1 and 2000`,
+    ),
+    index("notifications_publish").on(table.publishAt, table.id),
+    index("notifications_team_publish").on(
+      table.teamId,
+      table.publishAt,
+      table.id,
+    ),
+    index("notifications_audience_publish").on(
+      table.audience,
+      table.publishAt,
+      table.id,
+    ),
+  ],
+);
+
+export const notificationReads = pgTable(
+  "notification_reads",
+  {
+    notificationId: uuid("notification_id")
+      .notNull()
+      .references(() => notifications.id, { onDelete: "restrict" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => appUsers.id, { onDelete: "restrict" }),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.notificationId, table.userId] }),
+    index("notification_reads_user").on(table.userId, table.notificationId),
+  ],
+);
+
+export const auditEvents = pgTable(
+  "audit_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Retained IDs are historical snapshots, independent of account lifetime.
+    actorId: text("actor_id"),
+    actorRole: text("actor_role").$type<Role>(),
+    action: text("action").$type<"INSERT" | "UPDATE" | "DELETE">().notNull(),
+    resource: text("resource").notNull(),
+    resourceId: text("resource_id").notNull(),
+    before: jsonb("before").$type<Record<string, unknown>>(),
+    after: jsonb("after").$type<Record<string, unknown>>(),
+    transactionId: text("transaction_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "audit_actor_valid",
+      sql`((${table.actorId} is null and ${table.actorRole} is null) or (${table.actorId} is not null and ${table.actorRole} is not null and ${table.actorRole} in ('ADMIN', 'JUDGE', 'REP')))`,
+    ),
+    check(
+      "audit_action_valid",
+      sql`((${table.action} = 'INSERT' and ${table.before} is null and ${table.after} is not null) or (${table.action} = 'UPDATE' and ${table.before} is not null and ${table.after} is not null) or (${table.action} = 'DELETE' and ${table.before} is not null and ${table.after} is null))`,
+    ),
+    check(
+      "audit_resource_valid",
+      sql`length(${table.resource}) > 0 and length(${table.resourceId}) > 0 and length(${table.transactionId}) > 0`,
+    ),
+    index("audit_events_created").on(table.createdAt, table.id),
+    index("audit_events_actor_created").on(
+      table.actorId,
+      table.createdAt,
+      table.id,
+    ),
+    index("audit_events_resource_created").on(
+      table.resource,
+      table.createdAt,
+      table.id,
+    ),
+    index("audit_events_resource_id_created").on(
+      table.resource,
+      table.resourceId,
+      table.createdAt,
+      table.id,
+    ),
+    index("audit_events_transaction").on(table.transactionId),
   ],
 );

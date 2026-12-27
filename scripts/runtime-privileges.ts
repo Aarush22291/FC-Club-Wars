@@ -56,6 +56,30 @@ export async function assertRuntimePrivileges(pool: Pool) {
       "Runtime database role has missing identity/RLS protection or excessive privileges.",
     );
   }
+  const {
+    rows: [history],
+  } = await pool.query<{
+    readable: boolean;
+    notificationInsert: boolean;
+    forbidden: boolean;
+  }>(`
+    select
+      (has_table_privilege(current_user, 'public.audit_events', 'SELECT')
+       and has_table_privilege(current_user, 'public.notifications', 'SELECT')
+       and has_table_privilege(current_user, 'public.notification_reads', 'SELECT')) as readable,
+      (has_table_privilege(current_user, 'public.notifications', 'INSERT')
+       and has_table_privilege(current_user, 'public.notification_reads', 'INSERT')) as "notificationInsert",
+      (has_any_column_privilege(current_user, 'public.audit_events', 'INSERT,UPDATE,REFERENCES')
+       or has_table_privilege(current_user, 'public.audit_events', 'DELETE,TRUNCATE,TRIGGER')
+       or has_any_column_privilege(current_user, 'public.notifications', 'UPDATE,REFERENCES')
+       or has_any_column_privilege(current_user, 'public.notification_reads', 'UPDATE,REFERENCES')
+       or has_table_privilege(current_user, 'public.notifications', 'DELETE,TRUNCATE,TRIGGER')
+       or has_table_privilege(current_user, 'public.notification_reads', 'DELETE,TRUNCATE,TRIGGER')) as forbidden
+  `);
+  if (!history.readable || !history.notificationInsert || history.forbidden)
+    throw new Error(
+      "Runtime database role has missing notification access or excessive history privileges.",
+    );
   const { rows } = await pool.query<{
     table: string;
     canDelete: boolean;

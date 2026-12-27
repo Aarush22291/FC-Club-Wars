@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Me } from "@/contracts/models";
 import { getDb } from "@/db";
 import { appUsers, eventSettings, teams } from "@/db/schema";
@@ -17,6 +17,12 @@ export async function lockActor(tx: Transaction, actor: Me) {
     .for("share");
   if (!current?.isActive || current.role !== actor.role)
     throw new ApiError(403, "FORBIDDEN", "Your access has changed.");
+  // Audit triggers use transaction-local settings. Values are set only after
+  // rechecking the authenticated application's active account and role.
+  await tx.execute(sql`
+    select set_config('club_wars.actor_id', ${current.id}, true),
+           set_config('club_wars.actor_role', ${current.role}, true)
+  `);
 }
 
 export function checkVersion(actual: number, expected: number | undefined) {

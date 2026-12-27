@@ -6,7 +6,11 @@ import { registrationLimits } from "@/db/schema";
 import { ApiError } from "@/server/http/errors";
 import { diagnostic } from "@/server/http/diagnostics";
 
-export async function limitBucket(key: string, limit: number) {
+export async function limitBucket(
+  key: string,
+  limit: number,
+  message = "Too many registration attempts. Try again later.",
+) {
   const windowStart = new Date(Math.floor(Date.now() / 600_000) * 600_000);
   const [row] = await getDb()
     .insert(registrationLimits)
@@ -19,12 +23,7 @@ export async function limitBucket(key: string, limit: number) {
       },
     })
     .returning({ count: registrationLimits.count });
-  if (row.count > limit)
-    throw new ApiError(
-      429,
-      "RATE_LIMITED",
-      "Too many registration attempts. Try again later.",
-    );
+  if (row.count > limit) throw new ApiError(429, "RATE_LIMITED", message);
 }
 
 // Bounded opportunistic cleanup scales with the traffic that creates buckets.

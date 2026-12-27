@@ -53,7 +53,7 @@ Names are trimmed 1–120 characters. Optional reasons are trimmed strings up to
 
 ## Collection pagination
 
-All regular team, payment, attendance, judge, round and evaluation list endpoints accept optional `limit` (1–200, default 100) and `offset` (nonnegative, default 0). Responses keep the existing array envelope. When another page exists, the server includes `X-Next-Offset`. Payment ties use descending ID as a secondary sort. The assignment mapping is intentionally an atomic complete snapshot (up to 5000 assignments) and includes its ETag. The combined judge dashboard reads a consistent active-round snapshot for the current judge, including their assigned teams and evaluations.
+All regular team, payment, attendance, judge, round, evaluation, notification and audit list endpoints accept optional `limit` (1–200, default 100) and `offset` (nonnegative, default 0). Responses keep the existing array envelope. When another page exists, the server includes `X-Next-Offset`. Payment ties use descending ID as a secondary sort. The assignment mapping is intentionally an atomic complete snapshot (up to 5000 assignments) and includes its ETag. The combined judge dashboard reads a consistent active-round snapshot for the current judge, including their assigned teams and evaluations.
 
 ## Authentication and registration
 
@@ -100,6 +100,17 @@ Example POST /api/registration from a signed-in identity:
   }
 }
 ```
+
+## Account recovery and representative reassignment
+
+| Method and path                                | Access | Request                                                     | Success                      |
+| ---------------------------------------------- | ------ | ----------------------------------------------------------- | ---------------------------- |
+| POST /api/account/password-recovery/request    | Public | `{email}` (normalized, max 254)                             | `{accepted:true}`            |
+| POST /api/account/password-recovery/reset      | Public | `{token,newPassword}` (token length 1–2048, password 8–128) | `{reset:true}`               |
+| GET /api/admin/teams/{teamId}/representative   | ADMIN  | UUID path                                                   | `{representativeId,version}` |
+| PATCH /api/admin/teams/{teamId}/representative | ADMIN  | UUID path, `{representativeId,version}`                     | `{representativeId,version}` |
+
+Recovery limits JSON to 64 KiB; clients cannot choose a redirect or call the raw provider recovery routes through the auth catch-all. The request endpoint gives the same success response for known/missing emails and provider errors; see [auth recovery](AUTHENTICATION.md#password-recovery-and-representative-reassignment) for throttling and reset error handling. A reset token is managed by Neon and cannot be retrieved from the Club Wars API. An attempted transfer to an unavailable identity or an already linked team returns 409 DUPLICATE_RESOURCE, stale version returns 409 VERSION_CONFLICT, and unknown identity/archived team returns 404 NOT_FOUND. The transfer is atomic and preserves team data.
 
 ## Representative team and roster
 
@@ -457,6 +468,40 @@ PATCH body `{"public":true}` returns `{"data":{"public":true}}`. Assuming a sing
 ```
 
 An admin can read the same shape with public false for preview. Successful reads include an ETag. Supplying a matching If-None-Match returns HTTP 304 with an empty body only after the current visibility and access check passes. Responses remain no-store. A newly uploaded logo changes its opaque revision query parameter without exposing the object key. Private board requests from other actors or guests receive 403 LEADERBOARD_PRIVATE. `updatedAt` summarizes visibility, round, eligible team public-field and eligible evaluation timestamps. Private roster/payment/attendance updates and excluded teams do not change it. Use the ETag to detect changes to the board, including removal of a previously eligible team.
+
+## Notifications
+
+| Method and path                              | Access                                 | Request                   | Success                 |
+| -------------------------------------------- | -------------------------------------- | ------------------------- | ----------------------- |
+| GET /api/notifications                       | Actor (including pending/rejected REP) | optional limit, offset    | `Notification[]`        |
+| PUT /api/notifications/{notificationId}/read | Actor                                  | UUID path; empty body     | `{id,readAt}`           |
+| GET /api/admin/notifications                 | ADMIN                                  | optional limit, offset    | `AdminNotification[]`   |
+| POST /api/admin/notifications                | ADMIN                                  | `NotificationCreateInput` | 201 `AdminNotification` |
+
+Notification has `id`, `kind` (`APPROVAL`, `PAYMENT_REJECTION`, `ANNOUNCEMENT`, `DEADLINE`), `title`, `message`, `publishAt`, nullable `deadlineAt` and nullable `readAt`. AdminNotification includes audience (`ALL`, `REP`, `JUDGE`, `ADMIN`), nullable `teamId`, nullable `createdBy`, and `createdAt` in place of the actor read receipt. Event timestamps are ISO datetime strings. Inbox lists are ordered by publication time then ID descending. Only published role/team-scoped notices can be marked; a hidden or nonexistent notice returns 404. Read receipts are idempotent and preserve the first read time. Admin history includes scheduled notices.
+
+Example manual deadline POST (only ANNOUNCEMENT and DEADLINE can be created manually):
+
+```json
+{
+  "kind": "DEADLINE",
+  "audience": "REP",
+  "title": "Roster deadline",
+  "message": "Confirm your day roster before the stated deadline.",
+  "publishAt": "2027-01-01T08:00:00.000Z",
+  "deadlineAt": "2027-01-02T08:00:00.000Z"
+}
+```
+
+`title` is 1–120 characters, `message` 1–2000, trimmed; `publishAt` defaults to now. Deadline is required only for DEADLINE and must be after publication. [Contracts](../src/contracts/notifications.ts) define the input and response schemas.
+
+## Audit
+
+| Method and path      | Access | Request                                                                                    | Success        |
+| -------------------- | ------ | ------------------------------------------------------------------------------------------ | -------------- |
+| GET /api/admin/audit | ADMIN  | optional `resource`, `resourceId`, `actorId`, `action`, `transactionId`, `limit`, `offset` | `AuditEvent[]` |
+
+`resource` is the exact application table name defined in [audit.ts](../src/contracts/audit.ts). `action` is INSERT, UPDATE or DELETE; `transactionId` is a decimal string. Records include UUID `id`, nullable `actorId`/`actorRole`, `action`, `resource`, string `resourceId`, nullable JSON object `before` and `after`, `transactionId` and ISO `createdAt`. Results are paginated in descending timestamp/ID order. One transaction may produce multiple rows. No application endpoint mutates audit history. Unauthorized actors receive 403; invalid filters return 422.
 
 ## Error handling
 

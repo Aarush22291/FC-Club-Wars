@@ -29,6 +29,13 @@ GRANT SELECT, INSERT, DELETE ON
 GRANT UPDATE (score_hundredths) ON public.criterion_scores TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.rounds TO :"runtime_role";
 
+-- Audit entries are appended exclusively by the migration-owned trigger.
+-- Notifications and read receipts are retained; the serving role cannot edit history.
+REVOKE ALL ON public.audit_events, public.notifications, public.notification_reads FROM PUBLIC;
+REVOKE ALL ON public.audit_events, public.notifications, public.notification_reads FROM :"runtime_role";
+GRANT SELECT ON public.audit_events TO :"runtime_role";
+GRANT SELECT, INSERT ON public.notifications, public.notification_reads TO :"runtime_role";
+
 -- The runtime reads only the known provider identity fields it needs for
 -- authorized staff provisioning/listing. Passwords and sessions stay managed.
 GRANT USAGE ON SCHEMA neon_auth TO :"runtime_role";
