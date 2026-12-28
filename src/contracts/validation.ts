@@ -137,6 +137,7 @@ export const visibilitySchema = z.strictObject({ public: z.boolean() });
 
 export const activationSchema = z.strictObject({
   version: versionSchema,
+  incompleteReason: z.string().trim().min(1).max(500).optional(),
   expectedActive: z
     .strictObject({ id: idSchema, version: versionSchema })
     .nullable(),

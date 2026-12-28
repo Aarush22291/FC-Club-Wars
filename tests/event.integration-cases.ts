@@ -669,6 +669,8 @@ export async function exerciseEventRoutes(
     const target = rows.find((round) => round.id === roundId)!;
     return call(`/api/admin/rounds/${roundId}/activate`, admin, "POST", {
       version: target.version,
+      incompleteReason:
+        "Synthetic scenario intentionally leaves other evaluations missing",
       expectedActive: active
         ? { id: active.id, version: active.version }
         : null,

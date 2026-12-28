@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type * as Models from "./models";
-import { approvalStatuses, roles } from "./models";
+import { approvalStatuses, roles, staffPermissions } from "./models";
 import { daySchema as day, versionSchema as version } from "./validation";
 
 const id = z.string();
@@ -38,6 +38,8 @@ const round = z.object({
   name: z.string(),
   order: z.number().int(),
   isActive: z.boolean(),
+  incompleteCloseReason: z.string().nullable().optional(),
+  incompleteCloseMissingCount: z.number().int().nullable().optional(),
   criteria: z.array(z.object({ id, name: z.string(), maxScore: z.number() })),
   version,
 });
@@ -90,12 +92,14 @@ const judge = z.object({
   name: z.string(),
   email: z.string(),
   isActive: z.boolean(),
+  isStaff: z.boolean().optional(),
 });
 
 const me = z.object({
   id,
   name: z.string(),
   role: z.enum(roles),
+  permissions: z.array(z.enum(staffPermissions)).optional(),
   teamId: id.optional(),
   approvalStatus: approval.optional(),
   approvalReason: z.string().nullable().optional(),

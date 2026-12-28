@@ -12,7 +12,7 @@ import {
   teams,
 } from "@/db/schema";
 import { ApiError } from "@/server/http/errors";
-import { requireRole } from "@/server/auth/policy";
+import { requirePermission } from "@/server/auth/policy";
 import { checkVersion, lockEvent, type Reader } from "./access";
 import { validateScores } from "./scoring";
 
@@ -50,7 +50,7 @@ export async function judgeEvaluations(
   roundId: string,
   page?: ListPage,
 ) {
-  requireRole(actor, "JUDGE");
+  requirePermission(actor, "JUDGING");
   return getDb().transaction(
     async (tx) =>
       evaluationDtos(
@@ -78,7 +78,7 @@ export async function submitEvaluation(
   roundId: string,
   input: EvaluationInput,
 ) {
-  requireRole(actor, "JUDGE");
+  requirePermission(actor, "JUDGING");
   return getDb().transaction(async (tx) => {
     await lockEvent(tx, actor, "share");
     const [round] = await tx

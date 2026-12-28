@@ -7,7 +7,7 @@ import type { z } from "zod";
 import { getDb } from "@/db";
 import { attendance, members, roster, teams } from "@/db/schema";
 import { ApiError } from "@/server/http/errors";
-import { requireRole } from "@/server/auth/policy";
+import { requirePermission } from "@/server/auth/policy";
 import { lockTeam, type Reader } from "./access";
 
 type TeamRow = typeof teams.$inferSelect;
@@ -68,7 +68,7 @@ export async function listAttendance(
   teamId?: string,
   page?: ListPage,
 ) {
-  requireRole(actor, "ADMIN");
+  requirePermission(actor, "ATTENDANCE");
   return getDb().transaction(
     async (tx) => {
       const hasSnapshot =
@@ -94,9 +94,15 @@ export async function listAttendance(
 }
 
 export async function markAttendance(actor: Me, input: Input) {
-  requireRole(actor, "ADMIN");
+  requirePermission(actor, "ATTENDANCE");
   return getDb().transaction(async (tx) => {
-    const team = await lockTeam(tx, actor, input.teamId, input.version);
+    const team = await lockTeam(
+      tx,
+      actor,
+      input.teamId,
+      input.version,
+      "ATTENDANCE",
+    );
     const [snapshot] = await attendanceForTeams(tx, [team], input.day);
     const ids = new Set(snapshot.members.map((member) => member.id));
     if (

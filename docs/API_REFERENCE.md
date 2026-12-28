@@ -31,7 +31,7 @@ Return types are unwrapped `data`. Null fields are explicit; `?` denotes optiona
 
 | DTO                | Shape                                                                                                                                         |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Me`               | id, name, role (ADMIN/JUDGE/REP), teamId?, approvalStatus?                                                                                    |
+| `Me`               | id, name, role (ADMIN/JUDGE/REP/STAFF), permissions?, teamId?, approvalStatus?                                                                |
 | `TeamSummary`      | id, name, logoUrl (string/null), approvalStatus (PENDING/APPROVED/REJECTED), paymentStatus (NOT_SUBMITTED/PENDING/VERIFIED/REJECTED), version |
 | `Member`           | id, name, version                                                                                                                             |
 | `DayRoster`        | day (1/2), constant: Member[], variable: Member[], count, version, attendanceLocked: boolean                                                  |
@@ -219,22 +219,22 @@ Payment upload returns `{"data":{"paymentId":"00000000-0000-4000-8000-0000000000
 
 ## Admin team management and payments
 
-| Method and path                                             | Access | Input                                                               | Success                   |
-| ----------------------------------------------------------- | ------ | ------------------------------------------------------------------- | ------------------------- |
-| GET /api/admin/teams                                        | ADMIN  | optional query approvalStatus=PENDING\|APPROVED\|REJECTED           | TeamSummary[]             |
-| POST /api/admin/teams                                       | ADMIN  | {name, representativeId}                                            | 201 TeamSummary (pending) |
-| GET /api/admin/teams/{teamId}                               | ADMIN  | UUID path                                                           | TeamDetail                |
-| PATCH /api/admin/teams/{teamId}                             | ADMIN  | {name, version}                                                     | TeamSummary               |
-| DELETE /api/admin/teams/{teamId}                            | ADMIN  | UUID path; query version (current team version)                     | 204 archive               |
-| PATCH /api/admin/teams/{teamId}/approval                    | ADMIN  | {status:"APPROVED"\|"REJECTED", reason?, version}                   | TeamSummary               |
-| PUT /api/admin/teams/{teamId}/roster/constant               | ADMIN  | {members: MemberInput[4], version}                                  | TeamDetail                |
-| POST /api/admin/teams/{teamId}/roster/variable              | ADMIN  | {day, member: MemberInput, version}                                 | 201 DayRoster             |
-| PATCH /api/admin/teams/{teamId}/roster/variable/{memberId}  | ADMIN  | query day; {replacement: MemberInput, version}                      | DayRoster                 |
-| DELETE /api/admin/teams/{teamId}/roster/variable/{memberId} | ADMIN  | query day&version                                                   | DayRoster                 |
-| PATCH /api/admin/teams/{teamId}/members/{memberId}          | ADMIN  | {name, version} (member version)                                    | Member                    |
-| GET /api/admin/payments                                     | ADMIN  | optional query status=PENDING\|VERIFIED\|REJECTED                   | Payment[]                 |
-| PATCH /api/admin/payments/{paymentId}                       | ADMIN  | {status:"VERIFIED"\|"REJECTED", reason?, version} (payment version) | Payment                   |
-| GET /api/admin/payments/{paymentId}/evidence                | ADMIN  | UUID path                                                           | Raw image/webp            |
+| Method and path                                             | Access                       | Input                                                               | Success                   |
+| ----------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------- | ------------------------- |
+| GET /api/admin/teams                                        | ADMIN                        | optional query approvalStatus=PENDING\|APPROVED\|REJECTED           | TeamSummary[]             |
+| POST /api/admin/teams                                       | ADMIN                        | {name, representativeId}                                            | 201 TeamSummary (pending) |
+| GET /api/admin/teams/{teamId}                               | ADMIN                        | UUID path                                                           | TeamDetail                |
+| PATCH /api/admin/teams/{teamId}                             | ADMIN                        | {name, version}                                                     | TeamSummary               |
+| DELETE /api/admin/teams/{teamId}                            | ADMIN                        | UUID path; query version (current team version)                     | 204 archive               |
+| PATCH /api/admin/teams/{teamId}/approval                    | ADMIN                        | {status:"APPROVED"\|"REJECTED", reason?, version}                   | TeamSummary               |
+| PUT /api/admin/teams/{teamId}/roster/constant               | ADMIN                        | {members: MemberInput[4], version}                                  | TeamDetail                |
+| POST /api/admin/teams/{teamId}/roster/variable              | ADMIN                        | {day, member: MemberInput, version}                                 | 201 DayRoster             |
+| PATCH /api/admin/teams/{teamId}/roster/variable/{memberId}  | ADMIN                        | query day; {replacement: MemberInput, version}                      | DayRoster                 |
+| DELETE /api/admin/teams/{teamId}/roster/variable/{memberId} | ADMIN                        | query day&version                                                   | DayRoster                 |
+| PATCH /api/admin/teams/{teamId}/members/{memberId}          | ADMIN                        | {name, version} (member version)                                    | Member                    |
+| GET /api/admin/payments                                     | ADMIN or STAFF with PAYMENTS | optional query status=PENDING\|VERIFIED\|REJECTED                   | Payment[]                 |
+| PATCH /api/admin/payments/{paymentId}                       | ADMIN or STAFF with PAYMENTS | {status:"VERIFIED"\|"REJECTED", reason?, version} (payment version) | Payment                   |
+| GET /api/admin/payments/{paymentId}/evidence                | ADMIN or STAFF with PAYMENTS | UUID path                                                           | Raw image/webp            |
 
 Example approval PATCH with the latest TeamSummary version:
 
@@ -282,17 +282,34 @@ Payment review example:
 }
 ```
 
+## Delegated staff permissions
+
+| Method and path                  | Access | Input                              | Success     |
+| -------------------------------- | ------ | ---------------------------------- | ----------- |
+| GET /api/admin/staff             | ADMIN  | Optional `limit`, `offset`         | `Staff[]`   |
+| POST /api/admin/staff            | ADMIN  | `{userId, permissions}`            | 201 `Staff` |
+| PATCH /api/admin/staff/{staffId} | ADMIN  | `{permissions, isActive, version}` | `Staff`     |
+
+`Staff` contains `id`, `name`, `email`, `permissions`, `isActive`, `version`. Permission names are `PAYMENTS`, `ATTENDANCE`, `JUDGING`; arrays may be empty and must contain distinct values. The user ID must identify an existing Neon Auth identity without an application account for provisioning. Updates are limited to existing STAFF accounts and require the current version. Invalid input returns 422, unavailable identity 404, duplicate access or stale version 409, and non-admin access 403. `/api/me` returns the `permissions` array for STAFF. See [authentication](AUTHENTICATION.md#delegated-staff-permissions) for precise permission boundaries.
+
+```json
+{ "userId": "existing-provider-id", "permissions": ["PAYMENTS", "ATTENDANCE"] }
+```
+
+The existing payment list, evidence and review endpoints admit ADMIN or STAFF with `PAYMENTS`. The existing attendance list, mark and export endpoints admit ADMIN or STAFF with `ATTENDANCE`. Judge dashboard, team list, evaluations and submission admit legacy JUDGE or STAFF with `JUDGING`, and still require assignment for submission. Active-round reads admit ADMIN and actors with judging permission. Administrative team, assignment, round, publication and audit endpoints retain ADMIN-only access.
+
 ## Rounds
 
-| Method and path                             | Access         | Input                                                       | Success       |
-| ------------------------------------------- | -------------- | ----------------------------------------------------------- | ------------- |
-| GET /api/rounds/active                      | ADMIN or JUDGE | None                                                        | Round or null |
-| GET /api/admin/rounds                       | ADMIN          | None                                                        | Round[]       |
-| POST /api/admin/rounds                      | ADMIN          | {name, order, criteria:[{name,maxScore}]}                   | 201 Round     |
-| PATCH /api/admin/rounds/{roundId}           | ADMIN          | {name?,order?,criteria?,version} at least one mutable field | Round         |
-| DELETE /api/admin/rounds/{roundId}          | ADMIN          | UUID path                                                   | 204           |
-| POST /api/admin/rounds/{roundId}/activate   | ADMIN          | {version, expectedActive: {id, version} or null}            | Round         |
-| POST /api/admin/rounds/{roundId}/deactivate | ADMIN          | {version, expectedActive: {id, version} or null}            | Round         |
+| Method and path                             | Access                      | Input                                                               | Success         |
+| ------------------------------------------- | --------------------------- | ------------------------------------------------------------------- | --------------- |
+| GET /api/rounds/active                      | ADMIN or judging permission | None                                                                | Round or null   |
+| GET /api/admin/rounds/{roundId}/completion  | ADMIN                       | UUID; optional limit, offset                                        | RoundCompletion |
+| GET /api/admin/rounds                       | ADMIN                       | None                                                                | Round[]         |
+| POST /api/admin/rounds                      | ADMIN                       | {name, order, criteria:[{name,maxScore}]}                           | 201 Round       |
+| PATCH /api/admin/rounds/{roundId}           | ADMIN                       | {name?,order?,criteria?,version} at least one mutable field         | Round           |
+| DELETE /api/admin/rounds/{roundId}          | ADMIN                       | UUID path                                                           | 204             |
+| POST /api/admin/rounds/{roundId}/activate   | ADMIN                       | {version, expectedActive: {id, version} or null, incompleteReason?} | Round           |
+| POST /api/admin/rounds/{roundId}/deactivate | ADMIN                       | {version, expectedActive: {id, version} or null, incompleteReason?} | Round           |
 
 Order is integer 1–10,000. Criteria arrays contain 1–100 items with unique names (case-insensitive), maxima >0 and <=1,000,000, at most two decimal places. Creating a round leaves it inactive.
 
@@ -329,13 +346,37 @@ POST /api/admin/rounds:
 
 Activate via its /activate endpoint using the target round version and the currently displayed active round ID/version (null when no round is active). Example input when no round is active: `{"version":1,"expectedActive":null}`; next GET /api/rounds/active returns the same round with active true and incremented version. When no round is active the result is `{"data":null}`.
 
+`RoundCompletion` contains `roundId`, `requiredCount`, `completedCount`, `missingCount`, `missing` (paged objects with `teamId`, `teamName`, nullable `judgeId`, `reason`) and nullable `nextOffset`. Reasons are `UNASSIGNED`, `MISSING_EVALUATION` and `INCOMPLETE_EVALUATION`. Counts always describe the entire eligible set. Example response for a missing assignment:
+
+```json
+{
+  "data": {
+    "roundId": "00000000-0000-4000-8000-000000000021",
+    "requiredCount": 1,
+    "completedCount": 0,
+    "missingCount": 1,
+    "missing": [
+      {
+        "teamId": "00000000-0000-4000-8000-000000000001",
+        "teamName": "Example Club",
+        "judgeId": null,
+        "reason": "UNASSIGNED"
+      }
+    ],
+    "nextOffset": null
+  }
+}
+```
+
+Deactivating an incomplete round or activating a different round while the current round is incomplete returns 409 `ROUND_INCOMPLETE`. After reviewing the report an administrator can submit `incompleteReason` (1–500 trimmed characters) in the activation/deactivation input. The closed round reports `incompleteCloseReason` and `incompleteCloseMissingCount` until reactivation; audit history retains the decision. Stale versions remain 409 `VERSION_CONFLICT`.
+
 ## Attendance
 
-| Method and path                  | Access | Input                                                              | Success          |
-| -------------------------------- | ------ | ------------------------------------------------------------------ | ---------------- |
-| GET /api/admin/attendance        | ADMIN  | query day=1\|2, optional teamId                                    | AttendanceTeam[] |
-| PUT /api/admin/attendance        | ADMIN  | {day,teamId,version,marks:[{memberId,status:"PRESENT"\|"ABSENT"}]} | AttendanceTeam   |
-| GET /api/admin/attendance/export | ADMIN  | query day=1\|2, optional teamId                                    | CSV attachment   |
+| Method and path                  | Access                         | Input                                                              | Success          |
+| -------------------------------- | ------------------------------ | ------------------------------------------------------------------ | ---------------- |
+| GET /api/admin/attendance        | ADMIN or STAFF with ATTENDANCE | query day=1\|2, optional teamId                                    | AttendanceTeam[] |
+| PUT /api/admin/attendance        | ADMIN or STAFF with ATTENDANCE | {day,teamId,version,marks:[{memberId,status:"PRESENT"\|"ABSENT"}]} | AttendanceTeam   |
+| GET /api/admin/attendance/export | ADMIN or STAFF with ATTENDANCE | query day=1\|2, optional teamId                                    | CSV attachment   |
 
 marks length 1–8, distinct snapshot member IDs. First write snapshots all current roster members, including unmarked ones. Use the team version from the attendance response.
 
@@ -382,17 +423,17 @@ GET /api/admin/attendance/export?day=1 returns text/csv; charset=utf-8, filename
 
 ## Judges and evaluations
 
-| Method and path                               | Access                            | Input                                                                      | Success                                                                           |
-| --------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| GET /api/admin/judges                         | ADMIN                             | None                                                                       | Judge[] (includes inactive)                                                       |
-| POST /api/admin/judges                        | ADMIN                             | {userId} provider ID                                                       | 201 Judge                                                                         |
-| DELETE /api/admin/judges/{judgeId}            | ADMIN                             | provider ID path                                                           | 204 revoke                                                                        |
-| GET /api/admin/judge-assignments              | ADMIN                             | None                                                                       | JudgeAssignment[]                                                                 |
-| PUT /api/admin/judge-assignments              | ADMIN                             | {assignments: JudgeAssignment[]} full mapping and If-Match header from GET | JudgeAssignment[]                                                                 |
-| GET /api/judge/teams                          | JUDGE                             | None                                                                       | array of {id,name,logoUrl}                                                        |
-| GET /api/judge/dashboard                      | JUDGE                             | None                                                                       | {round: Round/null, teams: array of {id,name,logoUrl}, evaluations: Evaluation[]} |
-| GET /api/judge/evaluations                    | JUDGE                             | required query roundId                                                     | Evaluation[] for caller and round                                                 |
-| PUT /api/judge/evaluations/{teamId}/{roundId} | JUDGE + assignment + active round | EvaluationInput {scores:[{criterionId,score}],version?}                    | Evaluation                                                                        |
+| Method and path                               | Access                                                  | Input                                                                      | Success                                                                           |
+| --------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| GET /api/admin/judges                         | ADMIN                                                   | None                                                                       | Judge[] (includes inactive)                                                       |
+| POST /api/admin/judges                        | ADMIN                                                   | {userId} provider ID                                                       | 201 Judge                                                                         |
+| DELETE /api/admin/judges/{judgeId}            | ADMIN                                                   | provider ID path                                                           | 204 revoke                                                                        |
+| GET /api/admin/judge-assignments              | ADMIN                                                   | None                                                                       | JudgeAssignment[]                                                                 |
+| PUT /api/admin/judge-assignments              | ADMIN                                                   | {assignments: JudgeAssignment[]} full mapping and If-Match header from GET | JudgeAssignment[]                                                                 |
+| GET /api/judge/teams                          | JUDGE or STAFF with JUDGING                             | None                                                                       | array of {id,name,logoUrl}                                                        |
+| GET /api/judge/dashboard                      | JUDGE or STAFF with JUDGING                             | None                                                                       | {round: Round/null, teams: array of {id,name,logoUrl}, evaluations: Evaluation[]} |
+| GET /api/judge/evaluations                    | JUDGE or STAFF with JUDGING                             | required query roundId                                                     | Evaluation[] for caller and round                                                 |
+| PUT /api/judge/evaluations/{teamId}/{roundId} | JUDGE or STAFF with JUDGING + assignment + active round | EvaluationInput {scores:[{criterionId,score}],version?}                    | Evaluation                                                                        |
 
 PUT assignments replaces the full mapping (0–5000 items). Read the ETag on GET and supply it as If-Match on PUT. Stale or missing preconditions return VERSION_CONFLICT. Each team can occur once. Preserve other teams' mappings when editing one assignment; scored mappings cannot change. Example:
 
@@ -478,7 +519,7 @@ An admin can read the same shape with public false for preview. Successful reads
 | GET /api/admin/notifications                 | ADMIN                                  | optional limit, offset    | `AdminNotification[]`   |
 | POST /api/admin/notifications                | ADMIN                                  | `NotificationCreateInput` | 201 `AdminNotification` |
 
-Notification has `id`, `kind` (`APPROVAL`, `PAYMENT_REJECTION`, `ANNOUNCEMENT`, `DEADLINE`), `title`, `message`, `publishAt`, nullable `deadlineAt` and nullable `readAt`. AdminNotification includes audience (`ALL`, `REP`, `JUDGE`, `ADMIN`), nullable `teamId`, nullable `createdBy`, and `createdAt` in place of the actor read receipt. Event timestamps are ISO datetime strings. Inbox lists are ordered by publication time then ID descending. Only published role/team-scoped notices can be marked; a hidden or nonexistent notice returns 404. Read receipts are idempotent and preserve the first read time. Admin history includes scheduled notices.
+Notification has `id`, `kind` (`APPROVAL`, `PAYMENT_REJECTION`, `ANNOUNCEMENT`, `DEADLINE`), `title`, `message`, `publishAt`, nullable `deadlineAt` and nullable `readAt`. AdminNotification includes audience (`ALL`, `REP`, `JUDGE`, `ADMIN`, `STAFF`), nullable `teamId`, nullable `createdBy`, and `createdAt` in place of the actor read receipt. Event timestamps are ISO datetime strings. Inbox lists are ordered by publication time then ID descending. Only published role/team-scoped notices can be marked; a hidden or nonexistent notice returns 404. Read receipts are idempotent and preserve the first read time. Admin history includes scheduled notices.
 
 Example manual deadline POST (only ANNOUNCEMENT and DEADLINE can be created manually):
 
@@ -528,7 +569,7 @@ Example manual deadline POST (only ANNOUNCEMENT and DEADLINE can be created manu
 | 404  | NOT_FOUND                        | Missing/archived resource, inaccessible owner/member/logo                                 |
 | 409  | ROSTER_LIMIT                     | Variable cap or duplicate/constant conflict                                               |
 | 409  | CONSTANT_LOCKED                  | Rep constant roster is locked                                                             |
-| 409  | ROUND_INACTIVE                   | Scoring target isn't active                                                               |
+| 409  | ROUND_INACTIVE, ROUND_INCOMPLETE | Scoring target is inactive, or closing round has missing evaluations                      |
 | 409  | VERSION_CONFLICT                 | Stale/missing/conflicting version                                                         |
 | 409  | DUPLICATE_RESOURCE               | Unique resource collision or conflicting registration/provisioning                        |
 | 409  | HISTORY_CONFLICT                 | Frozen attendance, already reviewed payment, protected round/assignment                   |

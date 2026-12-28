@@ -80,6 +80,10 @@ Reads may use repeatable-read, read-only transactions when assembling multiple r
 
 Password resets delegate token issuance and consumption to Neon Auth through rate-limited application endpoints. A separate administrator-only service transfers team ownership in an app transaction. PostgreSQL generates approval/payment notices and records audited business mutations in the same transaction as the originating change. The in-app inbox filters by current role, team ownership and publication time. Administrator audit reads use a dedicated paged service. These modules use the same shared Zod contracts, typed client SDK and live role checks as other features. See [authentication](AUTHENTICATION.md), [business logic](BUSINESS_LOGIC.md) and [database](DATABASE.md).
 
+## Delegated access and round completion
+
+A separate STAFF application role carries a versioned set of grants, evaluated by shared permission checks and revalidated under the account lock before mutations. Services maintain private projections and reuse the existing domain APIs. Closing or switching an active round validates missing scoring work inside the event transaction, using eligibility and assignment plus the stored rubric scores. Explicit administrator exceptions persist reason and count for the audit trail. Refer to [authentication](AUTHENTICATION.md), [business logic](BUSINESS_LOGIC.md) and [database](DATABASE.md).
+
 ## Architectural choices and rationale
 
 - **Modular monolith.** App Router handlers delegate to domain services. This minimizes separate service deployment and cross-origin configuration while keeping business logic reusable inside the server.

@@ -1,8 +1,11 @@
 import type { EvaluationInput } from "./requests";
 export type { EvaluationInput } from "./requests";
 
-export const roles = ["ADMIN", "JUDGE", "REP"] as const;
+export const roles = ["ADMIN", "JUDGE", "REP", "STAFF"] as const;
 export const approvalStatuses = ["PENDING", "APPROVED", "REJECTED"] as const;
+
+export const staffPermissions = ["PAYMENTS", "ATTENDANCE", "JUDGING"] as const;
+export type StaffPermission = (typeof staffPermissions)[number];
 
 export type Role = (typeof roles)[number];
 export type Approval = (typeof approvalStatuses)[number];
@@ -14,6 +17,7 @@ export type Me = {
   id: string;
   name: string;
   role: Role;
+  permissions?: StaffPermission[];
   teamId?: string;
   approvalStatus?: Approval;
   approvalReason?: string | null;
@@ -48,6 +52,8 @@ export type Round = {
   name: string;
   order: number;
   isActive: boolean;
+  incompleteCloseReason?: string | null;
+  incompleteCloseMissingCount?: number | null;
   criteria: Criterion[];
   version: number;
 };
@@ -97,6 +103,7 @@ export type Judge = {
   name: string;
   email: string;
   isActive: boolean;
+  isStaff?: boolean;
 };
 export type JudgeAssignment = { judgeId: string; teamId: string };
 

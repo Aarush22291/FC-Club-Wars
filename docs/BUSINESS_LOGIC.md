@@ -82,11 +82,21 @@ There is no payment gateway integration; admin verification concerns the uploade
 - Admin roster/name corrections can affect live rosters without rewriting snapshots. A dedicated historical snapshot correction workflow is still pending.
 - `attendanceCsv` in [csv.ts](../src/server/services/csv.ts) escapes quotes, commas and line breaks, prefixes formula-like cell values, and writes day, club, member ID, name and status.
 
+## Round completion validation
+
+Before explicit deactivation or switching from an active round, the service obtains the existing exclusive event lock and counts approved, nonarchived teams. Each requires an assigned judge's evaluation containing every criterion for the closing round. Unassigned teams, missing evaluations and incomplete criterion rows appear as distinct reasons. Approval, archive, assignment, score writes and round transitions participate in the event lock protocol so the closure check cannot silently race a scoring or eligibility change. The completion report is a current-state view; historical reports can change as eligibility changes.
+
+An incomplete round returns HTTP 409 `ROUND_INCOMPLETE`. An administrator may deliberately close or switch by supplying a nonblank `incompleteReason` up to 500 characters, for example when suspending judging during an incident. The actual missing count and reason are stored on the closed round, and the audit trigger retains the previous and resulting values. Reactivation clears the current closure metadata while preserving audit history. A complete round can close without an override. This provisional policy and the treatment of unassigned approved clubs require organizer review before production.
+
+## Delegated staff
+
+The ADMIN staff API provisions or updates granular `PAYMENTS`, `ATTENDANCE` and `JUDGING` grants. Payment and attendance staff can operate across eligible resources of their own domain; they cannot mutate team approvals or roster membership. Staff with `JUDGING` appear in the existing judge assignment interface. Their scoring obeys the same active-round, team assignment, rubric and version rules as legacy judges. If judging permission is removed, retained assignments and evaluations are preserved and no new scores may be submitted by that account. A versioned staff update can restore access. Each permission or activation change is auditable.
+
 ## Judge management and assignments (D07, D13, D16)
 
 [judges.ts](../src/server/services/judges.ts) lists judge app accounts joined to managed provider identity name/email, provisions existing identities, revokes role activity and stores full team-to-judge mappings with an ETag comparison under the event lock. A judge may handle many teams; each team may have one judge across rounds.
 
-`setAssignments` checks duplicate team IDs, locks event state, compares the complete supplied mapping with previous rows, and validates all changed mappings reference active judges and approved nonarchived teams. It checks removed or changed assignments for any existing evaluation before deleting/inserting rows. An existing scored team mapping cannot be changed, preserving its original scoring authority. Empty mapping removes all unscored assignments if valid. Existing unchanged assignments can remain after their terms of eligibility change; `judgeTeams` and submission still filter current eligibility.
+`setAssignments` checks duplicate team IDs, locks event state, compares the complete supplied mapping with previous rows, and validates all changed mappings reference active JUDGE or STAFF with `JUDGING` permission and approved nonarchived teams. It checks removed or changed assignments for any existing evaluation before deleting/inserting rows. An existing scored team mapping cannot be changed, preserving its original scoring authority. Empty mapping removes all unscored assignments if valid. Existing unchanged assignments can remain after their terms of eligibility change; `judgeTeams` and submission still filter current eligibility.
 
 Revocation sets isActive=false. It preserves assignments/evaluations and prevents further judging. Since scored mappings cannot change and there is no reactivation endpoint, revoking a judge with scored teams can leave those teams without a scoring judge for later rounds. Plan operational recovery with the organizers before using this flow. Automatic equal distribution is deferred; currently admins balance manually.
 

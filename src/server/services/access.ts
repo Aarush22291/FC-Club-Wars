@@ -1,8 +1,9 @@
 import "server-only";
 import { eq, sql } from "drizzle-orm";
-import type { Me } from "@/contracts/models";
+import type { Me, StaffPermission } from "@/contracts/models";
 import { getDb } from "@/db";
 import { appUsers, eventSettings, teams } from "@/db/schema";
+import { requirePermission } from "@/server/auth/policy";
 import { ApiError } from "@/server/http/errors";
 
 export type Db = ReturnType<typeof getDb>;
@@ -15,7 +16,15 @@ export async function lockActor(tx: Transaction, actor: Me) {
     .from(appUsers)
     .where(eq(appUsers.id, actor.id))
     .for("share");
-  if (!current?.isActive || current.role !== actor.role)
+  if (
+    !current?.isActive ||
+    current.role !== actor.role ||
+    (actor.role === "STAFF" &&
+      (current.permissions.length !== (actor.permissions?.length ?? 0) ||
+        current.permissions.some(
+          (permission) => !actor.permissions?.includes(permission),
+        )))
+  )
     throw new ApiError(403, "FORBIDDEN", "Your access has changed.");
   // Audit triggers use transaction-local settings. Values are set only after
   // rechecking the authenticated application's active account and role.
@@ -39,6 +48,7 @@ export async function lockTeam(
   actor: Me,
   teamId: string,
   version?: number,
+  delegatedPermission?: StaffPermission,
 ) {
   await lockActor(tx, actor);
   const [team] = await tx
@@ -53,7 +63,9 @@ export async function lockTeam(
   ) {
     throw new ApiError(404, "NOT_FOUND", "Team not found.");
   }
-  if (actor.role !== "ADMIN" && actor.role !== "REP")
+  if (actor.role === "STAFF" && delegatedPermission)
+    requirePermission(actor, delegatedPermission);
+  else if (actor.role !== "ADMIN" && actor.role !== "REP")
     throw new ApiError(403, "FORBIDDEN", "Team access denied.");
   if (actor.role === "REP" && team.approvalStatus !== "APPROVED")
     throw new ApiError(

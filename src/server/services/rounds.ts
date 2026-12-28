@@ -10,7 +10,7 @@ import type { z } from "zod";
 import { getDb } from "@/db";
 import { criteria, evaluations, rounds } from "@/db/schema";
 import { ApiError } from "@/server/http/errors";
-import { requireRole } from "@/server/auth/policy";
+import { hasPermission, requireRole } from "@/server/auth/policy";
 import {
   checkVersion,
   isUniqueViolation,
@@ -18,6 +18,7 @@ import {
   type Reader,
   type Transaction,
 } from "./access";
+import { completionForRound } from "./round-completion";
 
 type RoundInput = z.infer<typeof roundCreateSchema>;
 type RoundUpdate = z.infer<typeof roundUpdateSchema>;
@@ -43,6 +44,8 @@ export async function roundDtos(
     name: row.name,
     order: row.order,
     isActive: row.isActive,
+    incompleteCloseReason: row.incompleteCloseReason,
+    incompleteCloseMissingCount: row.incompleteCloseMissingCount,
     version: row.version,
     criteria: (byRound.get(row.id) ?? []).map((item) => ({
       id: item.id,
@@ -70,7 +73,7 @@ export async function listRounds(actor: Me, page?: ListPage) {
 }
 
 export async function activeRound(actor: Me): Promise<Round | null> {
-  if (actor.role !== "ADMIN" && actor.role !== "JUDGE")
+  if (actor.role !== "ADMIN" && !hasPermission(actor, "JUDGING"))
     throw new ApiError(
       403,
       "FORBIDDEN",
@@ -202,6 +205,7 @@ export async function setRoundActive(
   expected: {
     version: number;
     expectedActive: { id: string; version: number } | null;
+    incompleteReason?: string;
   },
 ) {
   requireRole(actor, "ADMIN");
@@ -224,22 +228,36 @@ export async function setRoundActive(
       );
     }
     if (round.isActive === active) return (await roundDtos(tx, [round]))[0];
-    if (active) {
-      if (previous)
-        await tx
-          .update(rounds)
-          .set({
-            isActive: false,
-            updatedAt: new Date(),
-            version: previous.version + 1,
-            changedBy: actor.id,
-          })
-          .where(eq(rounds.id, previous.id));
+    const closing = active ? previous : round;
+    const missingCount = closing
+      ? (await completionForRound(tx, closing.id, 0, 0)).missingCount
+      : 0;
+    if (missingCount && !expected.incompleteReason)
+      throw new ApiError(
+        409,
+        "ROUND_INCOMPLETE",
+        `${missingCount} eligible team(s) still need a complete evaluation. Review completion before closing.`,
+      );
+    const closeReason = missingCount ? expected.incompleteReason! : null;
+    if (active && previous) {
+      await tx
+        .update(rounds)
+        .set({
+          isActive: false,
+          updatedAt: new Date(),
+          version: previous.version + 1,
+          changedBy: actor.id,
+          incompleteCloseReason: closeReason,
+          incompleteCloseMissingCount: missingCount || null,
+        })
+        .where(eq(rounds.id, previous.id));
     }
     const [row] = await tx
       .update(rounds)
       .set({
         isActive: active,
+        incompleteCloseReason: active ? null : closeReason,
+        incompleteCloseMissingCount: active ? null : missingCount || null,
         updatedAt: new Date(),
         version: round.version + 1,
         changedBy: actor.id,

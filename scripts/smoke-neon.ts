@@ -379,6 +379,8 @@ async function main() {
               "POST",
               {
                 version: current.version,
+                incompleteReason:
+                  "Synthetic smoke cleanup; other teams are outside the smoke scope.",
                 expectedActive: { id: current.id, version: current.version },
               },
             ),

@@ -1,9 +1,10 @@
-import type { Approval, Me, Role } from "@/contracts/models";
+import type { Approval, Me, Role, StaffPermission } from "@/contracts/models";
 import { ApiError } from "@/server/http/errors";
 
 export type Identity = { id: string; name: string; email: string };
 export type AccountAccess = {
   role: Role;
+  permissions?: StaffPermission[];
   isActive: boolean;
   teamId: string | null;
   approvalStatus: Approval | null;
@@ -22,6 +23,7 @@ export function actorFromAccount(
     );
 
   const me: Me = { id: identity.id, name: identity.name, role: account.role };
+  if (account.role === "STAFF") me.permissions = account.permissions ?? [];
   if (account.role === "REP") {
     if (!account.teamId || !account.approvalStatus) {
       throw new ApiError(
@@ -40,6 +42,23 @@ export function actorFromAccount(
 
 export function requireRole(actor: Me, role: Role): void {
   if (actor.role !== role)
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "You do not have access to this operation.",
+    );
+}
+
+export function hasPermission(actor: Me, permission: StaffPermission): boolean {
+  if (actor.role === "ADMIN") return permission !== "JUDGING";
+  if (actor.role === "JUDGE") return permission === "JUDGING";
+  return (
+    actor.role === "STAFF" && Boolean(actor.permissions?.includes(permission))
+  );
+}
+
+export function requirePermission(actor: Me, permission: StaffPermission) {
+  if (!hasPermission(actor, permission))
     throw new ApiError(
       403,
       "FORBIDDEN",
@@ -67,9 +86,10 @@ export function requireTeamOwner(actor: Me, teamId: string): void {
 
 export function dashboardPath(
   actor: Me,
-): "/admin" | "/judge" | "/team" | "/pending" {
+): "/admin" | "/judge" | "/staff" | "/team" | "/pending" {
   if (actor.role === "ADMIN") return "/admin";
   if (actor.role === "JUDGE") return "/judge";
+  if (actor.role === "STAFF") return "/staff";
   return actor.approvalStatus === "APPROVED" && actor.teamId
     ? "/team"
     : "/pending";

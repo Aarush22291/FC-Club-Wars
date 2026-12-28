@@ -1,4 +1,4 @@
-import { requireDashboardPage } from "@/server/auth/pages";
+import { requireJudgingPage } from "@/server/auth/pages";
 import { judgeDashboard } from "@/server/services/judge-dashboard";
 import { ScoreEditor } from "@/components/score-editor";
 import { idSchema } from "@/contracts/validation";
@@ -9,7 +9,7 @@ export default async function JudgeTeamPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const actor = await requireDashboardPage("/judge");
+  const actor = await requireJudgingPage();
   const result = idSchema.safeParse((await params).id);
   if (!result.success) notFound();
   return (
