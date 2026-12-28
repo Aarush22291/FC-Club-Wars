@@ -104,7 +104,8 @@ export async function exerciseReviewUi(
     await dayTwo.click();
     await admin.getByText("5/8 members", { exact: false }).waitFor();
     const add = admin.getByRole("group", { name: "Add variable member" });
-    await add.getByLabel("Name", { exact: true }).fill("Browser variable");
+    assert.ok(await add.getByLabel("Name", { exact: true }).isDisabled());
+    await add.getByRole("combobox").selectOption({ index: 1 });
     await add.getByRole("button", { name: "Add member" }).click();
     await admin.getByText("6/8 members", { exact: false }).waitFor();
     await admin.getByText("Saved.", { exact: true }).waitFor();

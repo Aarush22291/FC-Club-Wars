@@ -12,6 +12,7 @@ import type {
   TeamSummary,
 } from "@/contracts/models";
 import type { memberInputSchema } from "@/contracts/validation";
+import { FIXED_MEMBERS, VARIABLE_LIMIT } from "@/contracts/roster";
 import type { z } from "zod";
 import { getDb } from "@/db";
 import { appUsers, members, payments, roster, teams } from "@/db/schema";
@@ -471,7 +472,7 @@ export async function putConstants(
         ? byId.get(input.existingMemberId)!
         : byName.get(normalization.get(input.name)!)!,
     );
-    if (new Set(selected.map((member) => member.id)).size !== 4)
+    if (new Set(selected.map((member) => member.id)).size !== FIXED_MEMBERS)
       throw new ApiError(
         422,
         "VALIDATION_ERROR",
@@ -492,7 +493,7 @@ export async function putConstants(
     const existingConstants = rows.filter((row) => row.day === 0);
     if (
       team.constantsLocked &&
-      existingConstants.length === 4 &&
+      existingConstants.length === FIXED_MEMBERS &&
       existingConstants.every((row) =>
         selected.some((member) => member.id === row.id),
       )
@@ -551,7 +552,7 @@ export async function changeVariable(
         "NOT_FOUND",
         "Variable member not found on this day.",
       );
-    if (!memberId && variables.length >= 4)
+    if (!memberId && variables.length >= VARIABLE_LIMIT)
       throw new ApiError(
         409,
         "ROSTER_LIMIT",
@@ -573,6 +574,18 @@ export async function changeVariable(
           "This member is already on the day roster.",
         );
       }
+      // Only the selected day's association is replaced. The outgoing member
+      // still occupies a slot if they also participate on the other day.
+      const remaining = rows.filter(
+        (row) => row.day !== 0 && !(row.day === day && row.id === memberId),
+      );
+      const ids = new Set(remaining.map((row) => row.id));
+      if (ids.add(replacementMember.id).size > VARIABLE_LIMIT)
+        throw new ApiError(
+          409,
+          "ROSTER_LIMIT",
+          "Only four different variable members are allowed across both days. Reuse a member or free a slot first.",
+        );
       await tx
         .insert(roster)
         .values({ teamId, memberId: replacementMember.id, day });

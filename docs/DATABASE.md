@@ -1,6 +1,6 @@
 # Database
 
-[Schema](../src/db/schema.ts) is the authoritative Drizzle definition. The application uses PostgreSQL on Neon. Five checked-in SQL migrations define the current application-owned tables; Neon Auth manages its own identity and session schema separately.
+[Schema](../src/db/schema.ts) is the authoritative Drizzle definition. The application uses PostgreSQL on Neon. The checked-in SQL migrations define application tables and database triggers. Neon Auth manages its own identity and session schema separately.
 
 ## Connection and query pattern
 
@@ -70,7 +70,11 @@ Migration 0007 adds database triggers for approval and payment rejection notific
 
 ## Integrity and concurrency
 
-Database constraints backstop unique club/rep registration, correct day values, cross-team membership, one active round, unique assignments and criterion-round references. Some rules necessarily span multiple rows and are enforced by services in transactions, including four constants, four variable members/day, attendance immutability, approved team eligibility, and submission of every criterion exactly once. Case-insensitive member matching and score maximums also have database constraints. Read [business logic](BUSINESS_LOGIC.md) before modifying these tables directly.
+Database constraints backstop unique club/rep registration, correct day values, cross-team membership, one active round, unique assignments and criterion-round references. Services enforce attendance immutability, approved team eligibility and submission of every criterion exactly once. Case-insensitive member matching and score maximums also have database constraints. Read [business logic](BUSINESS_LOGIC.md) before modifying these tables directly.
+
+Migration 0008 checks both days together at transaction commit, after any intermediate inserts and deletes during roster replacement. A locked team has exactly four day-zero members and an unlocked team has none. At most four distinct other members may hold day-one or day-two memberships. The checks cover both roster mutations and changes to the team lock flag.
+
+Before rollout, schedule a quiet window for the migration's write locks on teams and roster. The migration validates existing teams, including archived teams. An invalid roster aborts the migration with SQLSTATE 23514 and the team ID. Have the organizers review that team's assignments before retrying. The migration never removes memberships or changes attendance history. Deploy the matching service and dashboard together.
 
 [access.ts](../src/server/services/access.ts) defines the transaction type and helpers.
 
@@ -102,6 +106,7 @@ Each criterion score stores the authoritative `max_score_hundredths` alongside t
 | [0005_review_constraints.sql](../drizzle/0005_review_constraints.sql)                   | Positive versions/orders, current payment and criterion-name uniqueness, score maximum backfill/FK and supporting indexes |
 | [0006_leaderboard_public_metadata.sql](../drizzle/0006_leaderboard_public_metadata.sql) | Public-field timestamp and update trigger for team leaderboard metadata                                                   |
 | [0007_recovery_notifications_audit.sql](../drizzle/0007_recovery_notifications_audit.sql) | Notification inbox and read receipts, transition triggers, centralized transactional audit log and protected trigger functions. |
+| [0008_team_roster_limits.sql](../drizzle/0008_team_roster_limits.sql) | Deferred two-day roster constraints and validation of existing teams |
 
 Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/) and applied records in `drizzle.__drizzle_migrations`. Migration 0002 inserts the initial private event settings row. Migration files already applied to an environment are immutable history. The [release check](../scripts/release-check.ts) verifies exact SQL hashes and journal ordering.
 
@@ -114,11 +119,11 @@ Drizzle stores generated migration metadata in [drizzle/meta/](../drizzle/meta/)
 5. Apply first to a fresh disposable local database using the direct URL, run seed and integration checks, then apply to the approved development or staging branch using `doppler run -- pnpm db:migrate`.
 6. Review grants for new tables and run preflight on the chosen inactive event environment. Include the schema/change history with the application release.
 
-Neon branch resources require their own connection settings and Auth configuration. Consult [Neon branching](https://neon.com/docs/introduction/branching) and [Neon Auth](https://neon.com/docs/auth/quick-start/nextjs-api-only). The shared development branch previously had the first three migrations. Migrations 0003–0007 and updated grants require schema-owner review and application before release preflight. The default main branch was reserved for approved release in the `club-wars-implementation-plan/phases/P05_P06_INTEGRATION_RELEASE_HANDOFF.md`.
+Neon branch resources require their own connection settings and Auth configuration. Consult [Neon branching](https://neon.com/docs/introduction/branching) and [Neon Auth](https://neon.com/docs/auth/quick-start/nextjs-api-only). The shared development branch previously had the first three migrations. Migrations 0003–0008 and updated grants require schema-owner review and application before release preflight. The default main branch was reserved for approved release in the `club-wars-implementation-plan/phases/P05_P06_INTEGRATION_RELEASE_HANDOFF.md`.
 
 ## Runtime database role
 
-[scripts/grant-runtime-role.sql](../scripts/grant-runtime-role.sql) is run by an authorized migration owner after creating a separate LOGIN role without schema owner or neon_superuser membership. It grants only the operations needed on application tables and selects on three managed identity columns. It denies runtime schema creation, role updates, direct administrative account insertion and deletion/truncation of retained records. App account insertion is column-scoped and row-level security permits only active REP/JUDGE inserts for non-owner runtime roles. Rate-limit deletion is explicitly permitted for expired bucket cleanup. Reapply the grant script after all migrations, including 0007, before enabling the new runtime code. The notification tables require SELECT and INSERT, and the audit table requires only SELECT for the runtime role. Before migrating existing data through 0005, review duplicate member/criterion names, multiple current payments, nonpositive versions/orders and scores exceeding maxima. The migration fails transactionally if existing data violates the invariants. Coordinate deployment of the new scoring code with 0005 because writes require the new maximum column. For example, once the authorized role and a direct connection are supplied to psql:
+[scripts/grant-runtime-role.sql](../scripts/grant-runtime-role.sql) is run by an authorized migration owner after creating a separate LOGIN role without schema owner or neon_superuser membership. It grants only the operations needed on application tables and selects on three managed identity columns. It denies runtime schema creation, role updates, direct administrative account insertion and deletion/truncation of retained records. App account insertion is column-scoped and row-level security permits only active REP/JUDGE inserts for non-owner runtime roles. Rate-limit deletion is explicitly permitted for expired bucket cleanup. Reapply the grant script after all migrations before enabling the new runtime code. The notification tables require SELECT and INSERT, and the audit table requires only SELECT for the runtime role. Before migrating existing data through 0005, review duplicate member/criterion names, multiple current payments, nonpositive versions/orders and scores exceeding maxima. The migration fails transactionally if existing data violates the invariants. Coordinate deployment of the new scoring code with 0005 because writes require the new maximum column. For example, once the authorized role and a direct connection are supplied to psql:
 
 ```sh
 psql --set=runtime_role=club_wars_runtime --file=scripts/grant-runtime-role.sql

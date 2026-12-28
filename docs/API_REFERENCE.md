@@ -191,7 +191,9 @@ POST /api/teams/me/roster/variable:
 }
 ```
 
-To replace Taylor send PATCH /api/teams/me/roster/variable/00000000-0000-4000-8000-000000000015?day=1 with {"replacement":{"name":"Sam"},"version":3}. To remove a slot send DELETE with day and the latest team version. A response's `DayRoster.version` is the team version shared by both days; each Member's version applies to its own record only.
+To replace Taylor send PATCH /api/teams/me/roster/variable/00000000-0000-4000-8000-000000000015?day=1 with {"replacement":{"name":"Sam"},"version":3}. To remove a slot send DELETE with day and the latest team version. A response's `DayRoster.version` is the team version shared by both days. Each member's version applies to its own record only.
+
+Both admin and representative writes share a team limit of four fixed and up to four distinct variable members across both days. A variable member on both days uses one slot. A replacement frees a slot only when it removes the last day membership for that person. Use `existingMemberId` to reuse a member on another day. `DayRoster.count` is the count for that day. Read both rosters from `TeamDetail` to determine the team total.
 
 ### Uploads
 
@@ -526,7 +528,7 @@ Example manual deadline POST (only ANNOUNCEMENT and DEADLINE can be created manu
 | 403  | ASSIGNMENT_REQUIRED              | Judge lacks matching eligible assignment                                                  |
 | 403  | LEADERBOARD_PRIVATE              | Board hidden for caller                                                                   |
 | 404  | NOT_FOUND                        | Missing/archived resource, inaccessible owner/member/logo                                 |
-| 409  | ROSTER_LIMIT                     | Variable cap or duplicate/constant conflict                                               |
+| 409  | ROSTER_LIMIT                     | Fifth distinct variable across the two days, duplicate day member or fixed member overlap |
 | 409  | CONSTANT_LOCKED                  | Rep constant roster is locked                                                             |
 | 409  | ROUND_INACTIVE                   | Scoring target isn't active                                                               |
 | 409  | VERSION_CONFLICT                 | Stale/missing/conflicting version                                                         |
