@@ -1,6 +1,8 @@
 import { getLeaderboard } from "@/server/services/leaderboard";
 import { ApiError } from "@/server/http/errors";
 import { Leaderboard } from "@/components/leaderboard";
+import styles from "@/components/leaderboard.module.css";
+
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Leaderboard" };
 export default async function LeaderboardPage() {
@@ -10,8 +12,7 @@ export default async function LeaderboardPage() {
     throw error;
   });
   return (
-    <main id="main-content" tabIndex={-1}>
-      <h1>Leaderboard</h1>
+    <main id="main-content" tabIndex={-1} className={styles.page}>
       <Leaderboard initial={board?.data} />
     </main>
   );

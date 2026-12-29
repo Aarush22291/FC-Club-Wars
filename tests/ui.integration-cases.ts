@@ -268,6 +268,16 @@ export async function exerciseReviewUi(
       .getByText("Leaderboard not available.", { exact: true })
       .waitFor();
     assert.equal(await publicBoard.getByRole("table").count(), 0);
+    await admin.bringToFront();
+    await admin.getByRole("button", { name: "Publish leaderboard" }).click();
+    await admin
+      .getByRole("dialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
+    await admin.getByRole("heading", { name: "Visibility: Public" }).waitFor();
+    await publicBoard.bringToFront();
+    // No reload here, the waiting page should open by itself.
+    await row.getByText("975.00", { exact: true }).waitFor({ timeout: 15_000 });
     await admin.goto(`${baseUrl}/admin/notifications`);
     await admin
       .getByLabel("Title", { exact: true })

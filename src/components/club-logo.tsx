@@ -1,17 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Image from "next/image";
 
-type Props = { src: string; alt: string; size: number };
+type Props = {
+  src: string;
+  alt: string;
+  size: number;
+  fallback?: ReactNode;
+};
 
 export function ClubLogo(props: Props) {
   // The revisioned URL is also the identity of the image's failure state.
   return <LogoImage key={props.src} {...props} />;
 }
 
-function LogoImage({ src, alt, size }: Props) {
+function LogoImage({ src, alt, size, fallback }: Props) {
   const [failed, setFailed] = useState(false);
+  if (failed && fallback) return fallback;
   if (failed) {
     return (
       <span
