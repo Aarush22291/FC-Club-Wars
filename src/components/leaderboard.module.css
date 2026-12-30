@@ -1,0 +1,334 @@
+/* The header is the top half of a Poké Ball, and every club is a smaller ball
+   on its own line from 0 to 1000. Colors are in globals.css. */
+.theme {
+  --quiet: color-mix(in srgb, var(--black) 62%, var(--white));
+  --rail: color-mix(in srgb, var(--black) 11%, var(--white));
+  --column: 720px;
+  --ball: 48px;
+
+  font-family: var(--board-font), system-ui, sans-serif;
+  font-weight: 500;
+  color: var(--black);
+}
+
+.page {
+  max-width: none;
+  padding: 0;
+}
+
+.screen {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  min-height: 100dvh;
+  background: var(--white);
+}
+
+/* The ball stays shut (half the page) until the board is published. */
+.lid {
+  display: flex;
+  align-items: flex-end;
+  height: calc(50dvh - 4px);
+  background: var(--red);
+  color: var(--white);
+  transition: height 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.screen[data-open="true"] .lid {
+  height: 104px;
+}
+
+.lidText {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 24px;
+  width: 100%;
+  max-width: var(--column);
+  margin: 0 auto;
+  padding: 0 20px 34px;
+}
+
+.lidText h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+
+.lidText p {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.band {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  height: 8px;
+  background: var(--black);
+}
+
+.button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: 0;
+  padding: 0;
+  border: 8px solid var(--black);
+  border-radius: 50%;
+  background: var(--white);
+}
+
+.button:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.light {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--quiet);
+  border-radius: 50%;
+  animation: blink 900ms ease-out;
+  transition: transform 120ms ease-out;
+}
+
+.button:active .light {
+  transform: scale(0.8);
+}
+
+.screen[data-stale="true"] .light {
+  border-color: var(--rail);
+}
+
+@keyframes blink {
+  from {
+    background: var(--red);
+    border-color: var(--red);
+  }
+}
+
+.tray {
+  width: 100%;
+  max-width: var(--column);
+  margin: 0 auto;
+  padding: 44px 20px 64px;
+}
+
+.message {
+  padding-top: 8px;
+  text-align: center;
+}
+
+.message p {
+  margin: 0 0 6px;
+  color: var(--quiet);
+}
+
+.message p:first-child {
+  color: var(--black);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.stale {
+  margin: 0 0 16px;
+  background: var(--rail);
+}
+
+.standings,
+.standings thead,
+.standings tbody {
+  display: block;
+}
+
+.standings tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 4.25rem;
+  align-items: baseline;
+}
+
+.standings th,
+.standings td {
+  padding: 0;
+  border: 0;
+}
+
+.standings th {
+  color: var(--quiet);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.standings .row {
+  position: relative;
+  padding: 8px 0 calc(var(--ball) + 4px);
+  background: var(--white);
+}
+
+.row td:first-child {
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.score {
+  padding-left: 16px;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.standings .place {
+  font-size: 1.1875rem;
+  font-weight: 700;
+  text-align: right;
+}
+
+.row[data-first="true"] .place {
+  color: var(--red);
+}
+
+.track {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  left: 0;
+  display: grid;
+  align-items: center;
+  height: var(--ball);
+  container-type: inline-size;
+}
+
+.track::before,
+.fill {
+  grid-area: 1 / 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rail);
+}
+
+.track::before {
+  content: "";
+}
+
+.fill {
+  background: var(--blue);
+  transform: scaleX(var(--share));
+  transform-origin: left;
+}
+
+.row[data-first="true"] .fill {
+  background: var(--red);
+}
+
+.ball {
+  grid-area: 1 / 1;
+  width: var(--ball);
+  height: var(--ball);
+  transform: translateX(calc(var(--share) * (100cqw - var(--ball))));
+}
+
+.logo {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 3px solid var(--black);
+  border-radius: 50%;
+  background: var(--white);
+  font-size: 0.8125rem;
+  line-height: 1;
+}
+
+.logo img {
+  width: 68%;
+  height: 68%;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .theme {
+    --ball: 44px;
+  }
+
+  .lidText h1 {
+    font-size: 1.5rem;
+  }
+
+  .lidText p {
+    font-size: 0.875rem;
+  }
+
+  .standings tr {
+    grid-template-columns: minmax(0, 1fr) auto 3.25rem;
+  }
+
+  .row td:first-child,
+  .standings .place {
+    font-size: 1.0625rem;
+  }
+
+  .score {
+    font-size: 0.9375rem;
+  }
+}
+
+/* For the big screen in the hall. */
+@media (min-width: 1600px) and (min-height: 860px) {
+  .screen {
+    --column: 1080px;
+    --ball: 56px;
+  }
+
+  .screen[data-open="true"] .lid {
+    height: 128px;
+  }
+
+  .screen .lidText h1 {
+    font-size: 2.5rem;
+  }
+
+  .screen .lidText p,
+  .screen .score {
+    font-size: 1.25rem;
+  }
+
+  .screen .standings tr {
+    grid-template-columns: minmax(0, 1fr) auto 6rem;
+  }
+
+  .screen .standings th {
+    font-size: 1rem;
+  }
+
+  .screen .row td:first-child,
+  .screen .standings .place {
+    font-size: 1.625rem;
+  }
+
+  .screen .logo {
+    font-size: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lid,
+  .light {
+    animation: none;
+    transition: none;
+  }
+}

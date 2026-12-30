@@ -1,4 +1,10 @@
 :root {
+  /* Club Wars colors. Mix from these, please don't add more hex codes. */
+  --red: #cd3131;
+  --blue: #173ea7;
+  --black: #16181d;
+  --white: #ffffff;
+
   color-scheme: light;
   font-family: system-ui, sans-serif;
   color: #19212b;
