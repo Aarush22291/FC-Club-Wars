@@ -161,7 +161,7 @@ export function AdminTeams({
   );
 }
 
-function PaymentForm({
+export function PaymentForm({
   payment,
   refresh,
 }: {

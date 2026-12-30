@@ -17,6 +17,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { expiredRateLimitsQuery } from "../src/db/rate-limit-maintenance";
 import { assertRuntimePrivileges } from "../scripts/runtime-privileges";
+import { exerciseStaffCompletion } from "./staff-completion.integration-cases";
 import { exerciseEventRoutes } from "./event.integration-cases";
 import { exerciseNotificationRoutes } from "./notification.integration-cases";
 import { exerciseAuditRoutes } from "./audit.integration-cases";
@@ -39,6 +40,8 @@ const fixtureIds = new Set([
   "fixture-recovery-other",
   "fixture-recovery-staff",
   "fixture-recovery-revoked",
+  "fixture-delegated-staff",
+  "fixture-staff-team-rep",
 ]);
 
 test(
@@ -690,7 +693,12 @@ test(
       await exerciseNotificationRoutes(baseUrl, appOrigin, pool);
       await exerciseAuditRoutes(baseUrl, pool, runtimeUrl.toString());
       await exerciseRecoveryRoutes(baseUrl, appOrigin, pool);
-      assert.equal(invalidRecoveryRedirects, 0, "Recovery redirects must use only the configured origin.");
+      await exerciseStaffCompletion(baseUrl, appOrigin, pool);
+      assert.equal(
+        invalidRecoveryRedirects,
+        0,
+        "Recovery redirects must use only the configured origin.",
+      );
       assert.ok(recoveryRequestEmails.has("recovery-known@example.invalid"));
       assert.ok(recoveryRequestEmails.has("recovery-unknown@example.invalid"));
       assert.ok(consumedResetTokens.has("synthetic-recovery-token"));

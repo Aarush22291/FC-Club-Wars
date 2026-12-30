@@ -313,10 +313,8 @@ export async function exerciseEventRoutes(
   );
   day1 = await data<DayRoster>(await call("/api/teams/me/roster?day=1", rep));
   assert.equal(day1.version, restored.version);
-  day1 = await data<DayRoster>(
-    await add(1, { name: "Variable 2" }, day1.version),
-    201,
-  );
+  for (const name of ["Variable 2", "Variable 3"])
+    day1 = await data<DayRoster>(await add(1, { name }, day1.version), 201);
   const race = await Promise.all([
     add(1, { name: "Variable 4A" }, day1.version),
     add(1, { name: "Variable 4B" }, day1.version),
@@ -328,68 +326,61 @@ export async function exerciseEventRoutes(
     "VERSION_CONFLICT",
   );
   team = await readTeam();
-  // Three variables on day one and one on day two fill the team.
-  assert.equal(team.rosters[0].count, 7);
-  assert.equal(team.rosters[1].count, 5);
-  await denied(
-    await add(2, { name: "Ninth person" }, team.version),
-    409,
-    "ROSTER_LIMIT",
-  );
-  await denied(
-    await call(`${adminTeamPath}/roster/variable`, admin, "POST", {
-      day: 1,
-      member: { name: "Ninth person" },
-      version: team.version,
-    }),
-    409,
-    "ROSTER_LIMIT",
-  );
-  assert.equal(
-    (
-      await pool.query("select id from members where team_id=$1 and name=$2", [
-        teamId,
-        "Ninth person",
-      ])
-    ).rowCount,
-    0,
-  );
-  day1 = await data<DayRoster>(
-    await add(1, { existingMemberId: shared.id }, team.version),
-    201,
-  );
-  assert.equal(day1.count, 8);
-  // Replacing a shared member on just one day would leave five distinct variables.
-  await denied(
-    await call(`${variablePath}/${shared.id}?day=1`, rep, "PATCH", {
-      replacement: { name: "Ninth person" },
-      version: day1.version,
-    }),
-    409,
-    "ROSTER_LIMIT",
-  );
-  const singleDay = day1.variable.find((member) => member.id !== shared.id)!;
-  await data<DayRoster>(
-    await call(`${variablePath}/${singleDay.id}?day=1`, rep, "PATCH", {
-      replacement: { name: "Valid replacement" },
-      version: day1.version,
-    }),
-  );
-  team = await readTeam();
   assert.equal(team.rosters[0].count, 8);
-  assert.ok(
-    team.rosters[0].variable.some((m) => m.name === "Valid replacement"),
+  assert.equal(team.rosters[1].count, 5);
+  // A full day one must leave all four independent day-two slots available.
+  let second = team.rosters[1];
+  for (const name of ["Day 2 B", "Day 2 C", "Day 2 D"])
+    second = await data<DayRoster>(await add(2, { name }, second.version), 201);
+  team = await readTeam();
+  assert.deepEqual(
+    team.rosters.map((row) => row.count),
+    [8, 8],
   );
-  // The database must enforce the same constraints even outside the service.
-  for (const id of [singleDay.id, team.rosters[0].constant[0].id]) {
+  assert.deepEqual(team.rosters[0].constant, team.rosters[1].constant);
+  const people = team.rosters.flatMap((row) => [
+    ...row.constant,
+    ...row.variable,
+  ]);
+  assert.equal(new Set(people.map((member) => member.id)).size, 12);
+  await denied(
+    await add(2, { name: "Day 2 fifth variable" }, team.version),
+    409,
+    "ROSTER_LIMIT",
+  );
+  // Direct SQL must reject a fifth variable on either day, even if the
+  // member already has a valid membership on the other day.
+  for (const [target, other] of [
+    [0, 1],
+    [1, 0],
+  ]) {
     await assert.rejects(
       pool.query(
-        "insert into roster (team_id,member_id,day) values ($1,$2,2)",
-        [teamId, id],
+        "insert into roster (team_id,member_id,day) values ($1,$2,$3)",
+        [teamId, team.rosters[other].variable[0].id, team.rosters[target].day],
       ),
-      { code: "23514" },
+      { code: "23514", constraint: "team_roster_limits" },
     );
   }
+  // Leave room for the later dashboard edit and test overlap below capacity.
+  for (const member of second.variable.filter((m) => m.id !== shared.id)) {
+    second = await data<DayRoster>(
+      await call(
+        `${variablePath}/${member.id}?day=2&version=${second.version}`,
+        rep,
+        "DELETE",
+      ),
+    );
+  }
+  team = await readTeam();
+  assert.equal(team.rosters[1].count, 5);
+  await assert.rejects(
+    pool.query("insert into roster (team_id,member_id,day) values ($1,$2,2)", [
+      teamId,
+      team.rosters[0].constant[0].id,
+    ]),
+    { code: "23514", constraint: "team_roster_limits" },
+  );
   await assert.rejects(
     pool.query(
       "delete from roster where team_id=$1 and member_id=$2 and day=0",
@@ -769,6 +760,8 @@ export async function exerciseEventRoutes(
     const target = rows.find((round) => round.id === roundId)!;
     return call(`/api/admin/rounds/${roundId}/activate`, admin, "POST", {
       version: target.version,
+      incompleteReason:
+        "Synthetic scenario intentionally leaves other evaluations missing",
       expectedActive: active
         ? { id: active.id, version: active.version }
         : null,

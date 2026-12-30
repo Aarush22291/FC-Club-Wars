@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FIXED_MEMBERS, TEAM_LIMIT } from "./roster";
+import { FIXED_MEMBERS, DAILY_LIMIT } from "./roster";
 
 // PostgreSQL returns UUIDs in lowercase. Normalize before comparing identities.
 export const idSchema = z.uuid().toLowerCase();
@@ -133,7 +133,7 @@ export const attendanceInputSchema = z.strictObject({
       }),
     )
     .min(1)
-    .max(TEAM_LIMIT)
+    .max(DAILY_LIMIT)
     .refine(
       (marks) =>
         new Set(marks.map((mark) => mark.memberId)).size === marks.length,
@@ -166,6 +166,7 @@ export const visibilitySchema = z.strictObject({ public: z.boolean() });
 
 export const activationSchema = z.strictObject({
   version: versionSchema,
+  incompleteReason: z.string().trim().min(1).max(500).optional(),
   expectedActive: z
     .strictObject({ id: idSchema, version: versionSchema })
     .nullable(),

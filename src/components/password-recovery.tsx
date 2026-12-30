@@ -1,11 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { ClientApiError, clubWarsApi } from "@/lib/api";
 import { ErrorNotice, useMutation } from "./api-state";
 
+const subscribeToHydration = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
 export function ForgotPasswordForm() {
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    clientSnapshot,
+    serverSnapshot,
+  );
   const mutation = useMutation();
   return (
     <>
@@ -17,6 +26,7 @@ export function ForgotPasswordForm() {
         </p>
       ) : (
         <form
+          method="post"
           onSubmit={async (event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
@@ -34,10 +44,11 @@ export function ForgotPasswordForm() {
               name="email"
               autoComplete="email"
               required
+              disabled={!hydrated}
               maxLength={254}
             />
           </label>
-          <button disabled={mutation.pending} type="submit">
+          <button disabled={!hydrated || mutation.pending} type="submit">
             {mutation.pending ? "Requesting link…" : "Request reset link"}
           </button>
         </form>
@@ -51,6 +62,11 @@ export function ForgotPasswordForm() {
 }
 
 export function ResetPasswordForm() {
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    clientSnapshot,
+    serverSnapshot,
+  );
   const mutation = useMutation();
   const token = useRef<string | null>(null);
   const captured = useRef(false);
@@ -78,6 +94,7 @@ export function ResetPasswordForm() {
         </p>
       ) : (
         <form
+          method="post"
           onSubmit={async (event) => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -117,6 +134,7 @@ export function ResetPasswordForm() {
               minLength={8}
               maxLength={128}
               required
+              disabled={!hydrated}
             />
           </label>
           <label>
@@ -128,9 +146,10 @@ export function ResetPasswordForm() {
               minLength={8}
               maxLength={128}
               required
+              disabled={!hydrated}
             />
           </label>
-          <button disabled={mutation.pending} type="submit">
+          <button disabled={!hydrated || mutation.pending} type="submit">
             {mutation.pending ? "Resetting password…" : "Reset password"}
           </button>
         </form>

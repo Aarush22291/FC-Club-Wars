@@ -1,5 +1,5 @@
 {
-  "id": "31f7e483-4e8c-4e72-ae8f-7dde8315a5ed",
+  "id": "c0bb5eec-fe67-418b-9b69-9014cc53062c",
   "prevId": "1cb32634-ae36-4e3e-9368-b46bec8ea125",
   "version": "7",
   "dialect": "postgresql",
@@ -27,6 +27,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "permissions": {
+          "name": "permissions",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "ARRAY[]::text[]"
+        },
+        "staff_version": {
+          "name": "staff_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
         },
         "created_at": {
           "name": "created_at",
@@ -61,9 +75,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -86,7 +100,7 @@
           "to": [
             "public"
           ],
-          "withCheck": "\"app_users\".\"role\" in ('REP', 'JUDGE') and \"app_users\".\"is_active\" = true"
+          "withCheck": "\"app_users\".\"role\"::text in ('REP', 'JUDGE', 'STAFF') and \"app_users\".\"is_active\" = true"
         },
         "app_users_activity": {
           "name": "app_users_activity",
@@ -99,7 +113,12 @@
           "withCheck": "true"
         }
       },
-      "checkConstraints": {},
+      "checkConstraints": {
+        "staff_permissions_valid": {
+          "name": "staff_permissions_valid",
+          "value": "\"app_users\".\"permissions\" <@ ARRAY['PAYMENTS','ATTENDANCE','JUDGING']::text[] and ( \"app_users\".\"role\"::text = 'STAFF' or cardinality(\"app_users\".\"permissions\") = 0) and \"app_users\".\"staff_version\" >= 1"
+        }
+      },
       "isRLSEnabled": true
     },
     "public.attendance": {
@@ -168,39 +187,39 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "attendance_marked_by_app_users_id_fk": {
           "name": "attendance_marked_by_app_users_id_fk",
           "tableFrom": "attendance",
+          "tableTo": "app_users",
           "columnsFrom": [
             "marked_by"
           ],
-          "tableTo": "app_users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
         "attendance_team_id_member_id_members_team_id_id_fk": {
           "name": "attendance_team_id_member_id_members_team_id_id_fk",
           "tableFrom": "attendance",
+          "tableTo": "members",
           "columnsFrom": [
             "team_id",
             "member_id"
           ],
-          "tableTo": "members",
           "columnsTo": [
             "team_id",
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -308,9 +327,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "audit_events_actor_created": {
           "name": "audit_events_actor_created",
@@ -335,9 +354,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "audit_events_resource_created": {
           "name": "audit_events_resource_created",
@@ -362,9 +381,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "audit_events_resource_id_created": {
           "name": "audit_events_resource_id_created",
@@ -395,9 +414,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "audit_events_transaction": {
           "name": "audit_events_transaction",
@@ -410,9 +429,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -422,7 +441,7 @@
       "checkConstraints": {
         "audit_actor_valid": {
           "name": "audit_actor_valid",
-          "value": "((\"audit_events\".\"actor_id\" is null and \"audit_events\".\"actor_role\" is null) or (\"audit_events\".\"actor_id\" is not null and \"audit_events\".\"actor_role\" is not null and \"audit_events\".\"actor_role\" in ('ADMIN', 'JUDGE', 'REP')))"
+          "value": "((\"audit_events\".\"actor_id\" is null and \"audit_events\".\"actor_role\" is null) or (\"audit_events\".\"actor_id\" is not null and \"audit_events\".\"actor_role\" is not null and \"audit_events\".\"actor_role\" in ('ADMIN', 'JUDGE', 'REP', 'STAFF')))"
         },
         "audit_action_valid": {
           "name": "audit_action_valid",
@@ -483,58 +502,58 @@
             },
             {
               "expression": "lower(\"name\")",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "criteria_round_id_rounds_id_fk": {
           "name": "criteria_round_id_rounds_id_fk",
           "tableFrom": "criteria",
+          "tableTo": "rounds",
           "columnsFrom": [
             "round_id"
           ],
-          "tableTo": "rounds",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "criterion_round_identity": {
           "name": "criterion_round_identity",
+          "nullsNotDistinct": false,
           "columns": [
             "round_id",
             "id"
-          ],
-          "nullsNotDistinct": false
+          ]
         },
         "criterion_round_identity_maximum": {
           "name": "criterion_round_identity_maximum",
+          "nullsNotDistinct": false,
           "columns": [
             "round_id",
             "id",
             "max_score_hundredths"
-          ],
-          "nullsNotDistinct": false
+          ]
         },
         "criteria_order_unique": {
           "name": "criteria_order_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "round_id",
             "order"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -590,34 +609,34 @@
         "criterion_scores_round_id_evaluation_id_evaluations_round_id_id_fk": {
           "name": "criterion_scores_round_id_evaluation_id_evaluations_round_id_id_fk",
           "tableFrom": "criterion_scores",
+          "tableTo": "evaluations",
           "columnsFrom": [
             "round_id",
             "evaluation_id"
           ],
-          "tableTo": "evaluations",
           "columnsTo": [
             "round_id",
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         },
         "score_criterion_maximum_fk": {
           "name": "score_criterion_maximum_fk",
           "tableFrom": "criterion_scores",
+          "tableTo": "criteria",
           "columnsFrom": [
             "round_id",
             "criterion_id",
             "max_score_hundredths"
           ],
-          "tableTo": "criteria",
           "columnsTo": [
             "round_id",
             "id",
             "max_score_hundredths"
           ],
-          "onUpdate": "restrict",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "restrict"
         }
       },
       "compositePrimaryKeys": {
@@ -712,9 +731,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "evaluations_team": {
           "name": "evaluations_team",
@@ -727,9 +746,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "evaluations_updated_at": {
           "name": "evaluations_updated_at",
@@ -742,70 +761,70 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "evaluations_judge_id_app_users_id_fk": {
           "name": "evaluations_judge_id_app_users_id_fk",
           "tableFrom": "evaluations",
+          "tableTo": "app_users",
           "columnsFrom": [
             "judge_id"
           ],
-          "tableTo": "app_users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         },
         "evaluations_team_id_teams_id_fk": {
           "name": "evaluations_team_id_teams_id_fk",
           "tableFrom": "evaluations",
+          "tableTo": "teams",
           "columnsFrom": [
             "team_id"
           ],
-          "tableTo": "teams",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         },
         "evaluations_round_id_rounds_id_fk": {
           "name": "evaluations_round_id_rounds_id_fk",
           "tableFrom": "evaluations",
+          "tableTo": "rounds",
           "columnsFrom": [
             "round_id"
           ],
-          "tableTo": "rounds",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "evaluation_judge_team_round_unique": {
           "name": "evaluation_judge_team_round_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "judge_id",
             "team_id",
             "round_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         },
         "evaluation_round_identity": {
           "name": "evaluation_round_identity",
+          "nullsNotDistinct": false,
           "columns": [
             "round_id",
             "id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -898,50 +917,50 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "judge_assignments_team_id_teams_id_fk": {
           "name": "judge_assignments_team_id_teams_id_fk",
           "tableFrom": "judge_assignments",
+          "tableTo": "teams",
           "columnsFrom": [
             "team_id"
           ],
-          "tableTo": "teams",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         },
         "judge_assignments_judge_id_app_users_id_fk": {
           "name": "judge_assignments_judge_id_app_users_id_fk",
           "tableFrom": "judge_assignments",
+          "tableTo": "app_users",
           "columnsFrom": [
             "judge_id"
           ],
-          "tableTo": "app_users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         },
         "judge_assignments_assigned_by_app_users_id_fk": {
           "name": "judge_assignments_assigned_by_app_users_id_fk",
           "tableFrom": "judge_assignments",
+          "tableTo": "app_users",
           "columnsFrom": [
             "assigned_by"
           ],
-          "tableTo": "app_users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1007,41 +1026,41 @@
             },
             {
               "expression": "lower(\"name\")",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "members_team_id_teams_id_fk": {
           "name": "members_team_id_teams_id_fk",
           "tableFrom": "members",
+          "tableTo": "teams",
           "columnsFrom": [
             "team_id"
           ],
-          "tableTo": "teams",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "member_team_identity": {
           "name": "member_team_identity",
+          "nullsNotDistinct": false,
           "columns": [
             "team_id",
             "id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1095,37 +1114,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "notification_reads_notification_id_notifications_id_fk": {
           "name": "notification_reads_notification_id_notifications_id_fk",
           "tableFrom": "notification_reads",
+          "tableTo": "notifications",
           "columnsFrom": [
             "notification_id"
           ],
-          "tableTo": "notifications",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         },
         "notification_reads_user_id_app_users_id_fk": {
           "name": "notification_reads_user_id_app_users_id_fk",
           "tableFrom": "notification_reads",
+          "tableTo": "app_users",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "app_users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1228,9 +1247,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "notifications_team_publish": {
           "name": "notifications_team_publish",
@@ -1255,9 +1274,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "notifications_audience_publish": {
           "name": "notifications_audience_publish",
@@ -1282,37 +1301,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "notifications_team_id_teams_id_fk": {
           "name": "notifications_team_id_teams_id_fk",
           "tableFrom": "notifications",
+          "tableTo": "teams",
           "columnsFrom": [
             "team_id"
           ],
-          "tableTo": "teams",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         },
         "notifications_created_by_app_users_id_fk": {
           "name": "notifications_created_by_app_users_id_fk",
           "tableFrom": "notifications",
+          "tableTo": "app_users",
           "columnsFrom": [
             "created_by"
           ],
-          "tableTo": "app_users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1325,7 +1344,7 @@
         },
         "notification_audience_valid": {
           "name": "notification_audience_valid",
-          "value": "\"notifications\".\"audience\" in ('ALL', 'ADMIN', 'JUDGE', 'REP')"
+          "value": "\"notifications\".\"audience\" in ('ALL', 'ADMIN', 'JUDGE', 'REP', 'STAFF')"
         },
         "notification_scope_valid": {
           "name": "notification_scope_valid",
@@ -1424,9 +1443,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "payments_status": {
           "name": "payments_status",
@@ -1439,9 +1458,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "payments_one_current_per_team": {
           "name": "payments_one_current_per_team",
@@ -1454,48 +1473,48 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"payments\".\"status\" in ('PENDING', 'VERIFIED')",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "payments_team_id_teams_id_fk": {
           "name": "payments_team_id_teams_id_fk",
           "tableFrom": "payments",
+          "tableTo": "teams",
           "columnsFrom": [
             "team_id"
           ],
-          "tableTo": "teams",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         },
         "payments_reviewed_by_app_users_id_fk": {
           "name": "payments_reviewed_by_app_users_id_fk",
           "tableFrom": "payments",
+          "tableTo": "app_users",
           "columnsFrom": [
             "reviewed_by"
           ],
-          "tableTo": "app_users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "payments_evidence_key_unique": {
           "name": "payments_evidence_key_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "evidence_key"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1542,9 +1561,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1595,26 +1614,26 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "roster_team_id_member_id_members_team_id_id_fk": {
           "name": "roster_team_id_member_id_members_team_id_id_fk",
           "tableFrom": "roster",
+          "tableTo": "members",
           "columnsFrom": [
             "team_id",
             "member_id"
           ],
-          "tableTo": "members",
           "columnsTo": [
             "team_id",
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -1680,6 +1699,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "incomplete_close_reason": {
+          "name": "incomplete_close_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "incomplete_close_missing_count": {
+          "name": "incomplete_close_missing_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -1700,9 +1731,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "rounds_updated_at": {
           "name": "rounds_updated_at",
@@ -1715,9 +1746,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "only_one_active_round": {
           "name": "only_one_active_round",
@@ -1730,25 +1761,25 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"rounds\".\"is_active\" = true",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "rounds_changed_by_app_users_id_fk": {
           "name": "rounds_changed_by_app_users_id_fk",
           "tableFrom": "rounds",
+          "tableTo": "app_users",
           "columnsFrom": [
             "changed_by"
           ],
-          "tableTo": "app_users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1762,6 +1793,10 @@
         "rounds_version_positive": {
           "name": "rounds_version_positive",
           "value": "\"rounds\".\"version\" >= 1"
+        },
+        "round_incomplete_close_valid": {
+          "name": "round_incomplete_close_valid",
+          "value": "(\"rounds\".\"incomplete_close_reason\" is null and \"rounds\".\"incomplete_close_missing_count\" is null) or (\"rounds\".\"incomplete_close_reason\" is not null and length(trim(\"rounds\".\"incomplete_close_reason\")) between 1 and 500 and \"rounds\".\"incomplete_close_missing_count\" is not null and \"rounds\".\"incomplete_close_missing_count\" > 0 and not \"rounds\".\"is_active\")"
         }
       },
       "isRLSEnabled": false
@@ -1883,15 +1918,15 @@
           "columns": [
             {
               "expression": "lower(\"name\")",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "teams_updated_at": {
           "name": "teams_updated_at",
@@ -1904,9 +1939,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "teams_approval_status": {
           "name": "teams_approval_status",
@@ -1919,47 +1954,47 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "teams_representative_id_app_users_id_fk": {
           "name": "teams_representative_id_app_users_id_fk",
           "tableFrom": "teams",
+          "tableTo": "app_users",
           "columnsFrom": [
             "representative_id"
           ],
-          "tableTo": "app_users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "restrict"
+          "onDelete": "restrict",
+          "onUpdate": "no action"
         },
         "teams_approval_reviewed_by_app_users_id_fk": {
           "name": "teams_approval_reviewed_by_app_users_id_fk",
           "tableFrom": "teams",
+          "tableTo": "app_users",
           "columnsFrom": [
             "approval_reviewed_by"
           ],
-          "tableTo": "app_users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "teams_representative_id_unique": {
           "name": "teams_representative_id_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "representative_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -2005,15 +2040,16 @@
       "values": [
         "ADMIN",
         "JUDGE",
-        "REP"
+        "REP",
+        "STAFF"
       ]
     }
   },
   "schemas": {},
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

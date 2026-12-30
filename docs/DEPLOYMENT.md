@@ -1,6 +1,6 @@
 # Deployment and environments
 
-The development environment has been provisioned and exercised with Neon Auth, PostgreSQL, restricted runtime credentials, private object storage and Doppler. The GitHub repository is founder-srm/FC-Club-Wars (transferred from 7Biscuits) with main as the default branch. Hosted GitHub Actions checks have passed for the high- and medium-severity remediations. A production host and staging deployment remain pending. This guide describes the existing scripts and a **proposed Vercel deployment path**.
+The development environment has been provisioned and exercised with Neon Auth, PostgreSQL, restricted runtime credentials, private object storage and Doppler. The upstream GitHub repository is `founder-srm/FC-Club-Wars`; Rudransh’s working fork is `7Biscuits/FC-Club-Wars`, with `main` as the branch for his changes. Hosted GitHub Actions checks have passed for the high- and medium-severity remediations. A production host and staging deployment remain pending. This guide describes the existing scripts and a **proposed Vercel deployment path**.
 
 ## Environment isolation
 
@@ -59,6 +59,10 @@ The commands above assume the proper target is already selected in the directory
 ### Release preflight
 
 [scripts/release-check.ts](../scripts/release-check.ts) checks required configuration names, Auth HTTPS, cookie secret length, direct migration URL, exact migration hashes, private leaderboard, no active rounds and counts recognized synthetic records. In production mode it requires HTTPS origin, an exact PRODUCTION_NEON_BRANCH confirmation matching NEON_BRANCH, distinct runtime and migration role names, and no recognized synthetic fixtures. It reports administrator counts for review and audits protected table privileges, account RLS, managed Auth access, and forbidden truncation. It also checks runtime privilege separation when roles differ or production mode applies, and lists the private bucket. It does not run a real sign-in, verify all object operations, or substitute for staging acceptance. This check is for pre-event state.
+
+## Staff permissions and round-completion rollout
+
+Apply migration 0008 and the checked-in runtime grant script to an authorized target before releasing code that reads the new columns. Verify the exact migration history and restricted grants with release preflight. Test delegated access and revocation using synthetic STAFF accounts. Confirm the eligible-team completion policy and explicit administrator exception procedure with event owners before production. Existing ADMIN and JUDGE account access is preserved, and STAFF provisioning uses existing managed identities.
 
 ## Account recovery, notifications and audit rollout
 

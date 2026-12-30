@@ -16,7 +16,12 @@ import {
   uniqueIndex,
   index,
 } from "drizzle-orm/pg-core";
-import { approvalStatuses, roles, type Role } from "@/contracts/models";
+import {
+  approvalStatuses,
+  roles,
+  type Role,
+  type StaffPermission,
+} from "@/contracts/models";
 
 export const roleEnum = pgEnum("app_role", roles);
 export const approvalEnum = pgEnum("approval_status", approvalStatuses);
@@ -33,6 +38,12 @@ export const appUsers = pgTable(
     id: text("id").primaryKey(),
     role: roleEnum("role").notNull(),
     isActive: boolean("is_active").notNull().default(true),
+    permissions: text("permissions")
+      .array()
+      .$type<StaffPermission[]>()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    staffVersion: integer("staff_version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -42,6 +53,10 @@ export const appUsers = pgTable(
   },
   (table) => [
     index("app_users_role_active").on(table.role, table.isActive),
+    check(
+      "staff_permissions_valid",
+      sql`${table.permissions} <@ ARRAY['PAYMENTS','ATTENDANCE','JUDGING']::text[] and ( ${table.role}::text = 'STAFF' or cardinality(${table.permissions}) = 0) and ${table.staffVersion} >= 1`,
+    ),
     pgPolicy("app_users_read", {
       for: "select",
       to: "public",
@@ -50,7 +65,7 @@ export const appUsers = pgTable(
     pgPolicy("app_users_register", {
       for: "insert",
       to: "public",
-      withCheck: sql`${table.role} in ('REP', 'JUDGE') and ${table.isActive} = true`,
+      withCheck: sql`${table.role}::text in ('REP', 'JUDGE', 'STAFF') and ${table.isActive} = true`,
     }),
     pgPolicy("app_users_activity", {
       for: "update",
@@ -135,8 +150,8 @@ export const members = pgTable(
   ],
 );
 
-// Day zero holds the fixed four. Migration 0008 checks the shared variable
-// limit, constant lock and role overlap at transaction commit.
+// Day zero holds the four fixed members. Migration 0009 checks each day’s
+// variable limit, the constant lock and role overlap at transaction commit.
 export const roster = pgTable(
   "roster",
   {
@@ -240,6 +255,8 @@ export const rounds = pgTable(
     isActive: boolean("is_active").notNull().default(false),
     version: integer("version").notNull().default(1),
     changedBy: text("changed_by").references(() => appUsers.id),
+    incompleteCloseReason: text("incomplete_close_reason"),
+    incompleteCloseMissingCount: integer("incomplete_close_missing_count"),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -248,6 +265,10 @@ export const rounds = pgTable(
     uniqueIndex("round_order_unique").on(table.order),
     check("rounds_order_positive", sql`${table.order} > 0`),
     check("rounds_version_positive", sql`${table.version} >= 1`),
+    check(
+      "round_incomplete_close_valid",
+      sql`(${table.incompleteCloseReason} is null and ${table.incompleteCloseMissingCount} is null) or (${table.incompleteCloseReason} is not null and length(trim(${table.incompleteCloseReason})) between 1 and 500 and ${table.incompleteCloseMissingCount} is not null and ${table.incompleteCloseMissingCount} > 0 and not ${table.isActive})`,
+    ),
     index("rounds_updated_at").on(table.updatedAt),
     uniqueIndex("only_one_active_round")
       .on(table.isActive)
@@ -400,7 +421,7 @@ export const notifications = pgTable(
     ),
     check(
       "notification_audience_valid",
-      sql`${table.audience} in ('ALL', 'ADMIN', 'JUDGE', 'REP')`,
+      sql`${table.audience} in ('ALL', 'ADMIN', 'JUDGE', 'REP', 'STAFF')`,
     ),
     check(
       "notification_scope_valid",
@@ -465,7 +486,7 @@ export const auditEvents = pgTable(
   (table) => [
     check(
       "audit_actor_valid",
-      sql`((${table.actorId} is null and ${table.actorRole} is null) or (${table.actorId} is not null and ${table.actorRole} is not null and ${table.actorRole} in ('ADMIN', 'JUDGE', 'REP')))`,
+      sql`((${table.actorId} is null and ${table.actorRole} is null) or (${table.actorId} is not null and ${table.actorRole} is not null and ${table.actorRole} in ('ADMIN', 'JUDGE', 'REP', 'STAFF')))`,
     ),
     check(
       "audit_action_valid",

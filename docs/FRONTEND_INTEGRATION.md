@@ -4,25 +4,27 @@ The current App Router UI is a functional integration baseline. Dashboard owners
 
 ## Screen and API map
 
-| Page                                 | Main implementation                                                                                                                    | Data/operations                                        |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| /                                    | [app/page.tsx](../src/app/page.tsx)                                                                                                    | Basic public home links                                |
-| /register, /login                    | [register](../src/app/register/page.tsx), [login](../src/app/login/page.tsx)                                                           | POST registration and Neon email auth                  |
-| /forgot-password, /reset-password | [password-recovery.tsx](../src/components/password-recovery.tsx) | Provider-backed reset request and completion |
-| /notifications | [notification-inbox.tsx](../src/components/notification-inbox.tsx) | Published notices and per-account read receipts |
-| /admin/notifications | [admin/notifications.tsx](../src/components/admin/notifications.tsx) | Create and schedule notices, review publication history |
-| /admin/audit | [admin/audit.tsx](../src/components/admin/audit.tsx) | Filter and inspect audit history |
-| /dashboard, /pending, /access-denied | [dashboard](../src/app/dashboard/page.tsx), [pending](../src/app/pending/page.tsx), [access denied](../src/app/access-denied/page.tsx) | Server access routing and status                       |
-| /team, /team/settings                | [team-summary.tsx](../src/components/team-summary.tsx)                                                                                 | Team details, logo/payment upload                      |
-| /team/roster                         | [team-roster.tsx](../src/components/team-roster.tsx)                                                                                   | Constant and variable rosters                          |
-| /admin, /admin/teams                 | [admin index](../src/app/admin/page.tsx), [admin teams](../src/app/admin/teams/page.tsx)                                               | Team list, creation, pending payment review            |
-| /admin/teams/{id}                    | [admin-team.tsx](../src/components/admin-team.tsx) and shared TeamRoster                                                               | Review, edit, archive, roster/member corrections, representative transfer       |
-| /admin/rounds                        | [rounds/page.tsx](../src/app/admin/rounds/page.tsx)                                                                                    | Create/edit/remove rounds and activate/deactivate      |
-| /admin/attendance                    | [attendance/page.tsx](../src/app/admin/attendance/page.tsx)                                                                            | Day roster, marks, CSV                                 |
-| /admin/judges                        | [judges/page.tsx](../src/app/admin/judges/page.tsx)                                                                                    | Judge provisioning/revocation, full assignment mapping |
-| /judge                               | [judge-dashboard.tsx](../src/components/judge-dashboard.tsx)                                                                           | Active round and assigned teams                        |
-| /judge/teams/{id}                    | [score-editor.tsx](../src/components/score-editor.tsx)                                                                                 | Current criteria, saved scores, submit/edit            |
-| /leaderboard, /admin/leaderboard     | [leaderboard.tsx](../src/components/leaderboard.tsx)                                                                                   | Public/private board and admin toggle                  |
+| Page                                       | Main implementation                                                                                                                    | Data/operations                                                           |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| /                                          | [app/page.tsx](../src/app/page.tsx)                                                                                                    | Basic public home links                                                   |
+| /register, /login                          | [register](../src/app/register/page.tsx), [login](../src/app/login/page.tsx)                                                           | POST registration and Neon email auth                                     |
+| /forgot-password, /reset-password          | [password-recovery.tsx](../src/components/password-recovery.tsx)                                                                       | Provider-backed reset request and completion                              |
+| /notifications                             | [notification-inbox.tsx](../src/components/notification-inbox.tsx)                                                                     | Published notices and per-account read receipts                           |
+| /admin/notifications                       | [admin/notifications.tsx](../src/components/admin/notifications.tsx)                                                                   | Create and schedule notices, review publication history                   |
+| /admin/audit                               | [admin/audit.tsx](../src/components/admin/audit.tsx)                                                                                   | Filter and inspect audit history                                          |
+| /dashboard, /pending, /access-denied       | [dashboard](../src/app/dashboard/page.tsx), [pending](../src/app/pending/page.tsx), [access denied](../src/app/access-denied/page.tsx) | Server access routing and status                                          |
+| /team, /team/settings                      | [team-summary.tsx](../src/components/team-summary.tsx)                                                                                 | Team details, logo/payment upload                                         |
+| /team/roster                               | [team-roster.tsx](../src/components/team-roster.tsx)                                                                                   | Constant and variable rosters                                             |
+| /admin, /admin/teams                       | [admin index](../src/app/admin/page.tsx), [admin teams](../src/app/admin/teams/page.tsx)                                               | Team list, creation, pending payment review                               |
+| /admin/teams/{id}                          | [admin-team.tsx](../src/components/admin-team.tsx) and shared TeamRoster                                                               | Review, edit, archive, roster/member corrections, representative transfer |
+| /admin/staff                               | [staff/page.tsx](../src/app/admin/staff/page.tsx)                                                                                      | Provision, edit and revoke delegated permissions                          |
+| /staff, /staff/payments, /staff/attendance | [staff](../src/app/staff/)                                                                                                             | Permission-scoped operational screens                                     |
+| /admin/rounds                              | [rounds/page.tsx](../src/app/admin/rounds/page.tsx)                                                                                    | Create/edit/remove rounds, completion validation and activate/deactivate  |
+| /admin/attendance                          | [attendance/page.tsx](../src/app/admin/attendance/page.tsx)                                                                            | Day roster, marks, CSV                                                    |
+| /admin/judges                              | [judges/page.tsx](../src/app/admin/judges/page.tsx)                                                                                    | Judge provisioning/revocation, full assignment mapping                    |
+| /judge                                     | [judge-dashboard.tsx](../src/components/judge-dashboard.tsx)                                                                           | Active round and assigned teams                                           |
+| /judge/teams/{id}                          | [score-editor.tsx](../src/components/score-editor.tsx)                                                                                 | Current criteria, saved scores, submit/edit                               |
+| /leaderboard, /admin/leaderboard           | [leaderboard.tsx](../src/components/leaderboard.tsx)                                                                                   | Public/private board and admin toggle                                     |
 
 The protected admin, team, judge and pending layouts call `requireDashboardPage`, so nested routes receive consistent authorization. Use server layouts for coarse access and let resource APIs enforce domain rules. The current styling lives in [globals.css](../src/app/globals.css), with reusable responsive table, button and feedback classes.
 
@@ -37,20 +39,41 @@ The SDK uses the shared [response DTOs](../src/contracts/models.ts), [request ty
 | Domain                        | Typed operations                                                                                                                                                     |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Account                       | `me`, `register`, `auth.signIn`, `auth.signOut`, `auth.session`                                                                                                      |
-| Account recovery | `recovery.requestPasswordReset`, `recovery.resetPassword`, `recovery.representative`, `recovery.reassignRepresentative` |
-| Notifications | `notifications.list`, `notifications.markRead`, `admin.notifications.list`, `admin.notifications.create` |
-| Audit | `audit.list` |
+| Account recovery              | `recovery.requestPasswordReset`, `recovery.resetPassword`, `recovery.representative`, `recovery.reassignRepresentative`                                              |
+| Notifications                 | `notifications.list`, `notifications.markRead`, `admin.notifications.list`, `admin.notifications.create`                                                             |
+| Audit                         | `audit.list`                                                                                                                                                         |
 | Representative                | `team.detail`, `team.update`, `team.roster.day`, `team.roster.setConstants`, `team.roster.addVariable`, `team.roster.replaceVariable`, `team.roster.removeVariable`  |
 | Files                         | `team.uploadLogo`, `team.uploadPayment`, `team.logo`, `admin.payments.evidence`, `admin.attendance.exportCsv`                                                        |
 | Admin teams                   | `admin.teams.list`, `detail`, `create`, `update`, `reviewApproval`, `archive`, `updateMember`; `admin.teams.roster(teamId)` exposes the four roster write operations |
 | Admin payments                | `admin.payments.list`, `review`, `evidence`                                                                                                                          |
-| Admin rounds                  | `admin.rounds.list`, `create`, `update`, `remove`, `activate`, `deactivate`                                                                                          |
+| Admin staff                   | `admin.staff.list`, `provision`, `update`                                                                                                                            |
+| Admin rounds                  | `admin.rounds.list`, `create`, `update`, `remove`, `activate`, `deactivate`, `completion`                                                                            |
 | Admin attendance              | `admin.attendance.list`, `mark`, `exportCsv`                                                                                                                         |
 | Admin judges                  | `admin.judges.list`, `provision`, `revoke`; `admin.assignments.list`, `replace`                                                                                      |
 | Judge                         | `judge.dashboard`, `teams`, `evaluations`, `submit`                                                                                                                  |
 | Shared rounds and leaderboard | `rounds.active`, `leaderboard.standings`, `leaderboard.ifChanged`, `admin.leaderboard.visibility`, `admin.leaderboard.setVisibility`                                 |
 
 Use the IDE's TypeScript completion to inspect arguments and return values. The [API reference](API_REFERENCE.md) lists the actual HTTP contracts behind these methods. The Neon Auth operations delegate to the existing typed provider client; use `me` to read Club Wars access and approval rather than interpreting a provider session's role.
+
+### Staff and round completion
+
+The `/staff` dashboard shows permitted links for payment review, attendance and judging. The `/admin/staff` page uses `clubWarsApi.admin.staff.list`, `.provision` and `.update`, with versioned edits and `permissions` as typed enum arrays. Use `me().get()` to derive current STAFF grants. Payment/attendance staff consume the existing typed domain operations and never need the administrator team-management SDK. The judge screen remains available for STAFF with JUDGING.
+
+```ts
+const configuredStaff = await clubWarsApi.admin.staff.list().get();
+const first = configuredStaff[0];
+if (first)
+  await clubWarsApi.admin.staff.update(first.id, {
+    permissions: ["PAYMENTS", "ATTENDANCE"],
+    isActive: true,
+    version: first.version,
+  });
+const report = await clubWarsApi.admin.rounds
+  .completion(roundId, { limit: 50 })
+  .get();
+```
+
+Show the report's completed and missing counts, missing team names/reasons and `nextOffset`. Refresh it before closure or when a `ROUND_INCOMPLETE` response arrives. An explicit incomplete closure requires the operator to enter a reason and confirm; submit `incompleteReason` with the existing version/expectedActive payload. Refresh both round and completion queries after the mutation. Errors and stale versions use the shared SDK error envelope.
 
 ### Direct reads and writes
 
@@ -80,9 +103,13 @@ await clubWarsApi.recovery.reassignRepresentative(teamId, {
   representativeId: replacementProviderUserId,
   version: rep.version,
 });
-const inbox = await clubWarsApi.notifications.list({ limit: 50, offset: 0 }).fetch();
+const inbox = await clubWarsApi.notifications
+  .list({ limit: 50, offset: 0 })
+  .fetch();
 if (inbox.data[0]) await clubWarsApi.notifications.markRead(inbox.data[0].id);
-const history = await clubWarsApi.audit.list({ resource: "criterion_scores", limit: 50 }).fetch();
+const history = await clubWarsApi.audit
+  .list({ resource: "criterion_scores", limit: 50 })
+  .fetch();
 ```
 
 Refresh both team and representative state after a transfer or version conflict. Use `useApi` for inbox and audit pagination, and refresh the inbox after marking a notice read. Admins can schedule an announcement or deadline with `admin.notifications.create`; deadlines require `deadlineAt`, and all supplied timestamps include a timezone. Notices are in-app and become visible on the next eligible read after publication. Keep reset tokens in memory only, submit through `recovery.resetPassword`, and offer a generic confirmation for reset requests. See [authentication](AUTHENTICATION.md#password-recovery-and-representative-reassignment).
@@ -250,7 +277,7 @@ The actual ScoreEditor fetches current round and evaluations for its ID. Display
 
 ### Leaderboard
 
-Read `leaderboard.standings()` using the shared `Leaderboard` DTO and its visibility/update metadata. The public and admin component uses quiet background refresh while document.visibilityState is visible, with a settled request before the next periodic refresh. Transient errors preserve the last received board and retry with bounded exponential backoff. It handles LEADERBOARD_PRIVATE by showing unavailable with a manual availability check. Display safe logoUrl/name/rank/score, format score to two decimals and retain backend ordering. Admin toggles use `admin.leaderboard.setVisibility({ public: visible })`. Avoid caching private board entries outside the current component; use the server response on refresh.
+Read `leaderboard.standings()` using the shared `Leaderboard` DTO and its visibility/update metadata. The public and admin component uses quiet background refresh while document.visibilityState is visible, with a settled request before the next periodic refresh. Transient errors preserve the last received board and retry with bounded exponential backoff. On LEADERBOARD_PRIVATE it shows unavailable, checks again about every ten seconds and has a Check availability button. Colors are the four palette variables at the top of [globals.css](../src/app/globals.css). Sizes are at the top of [leaderboard.module.css](../src/components/leaderboard.module.css), and the row and ball animations are in [leaderboard-standings.tsx](../src/components/leaderboard-standings.tsx). Display safe logoUrl/name/rank/score, format score to two decimals and retain backend ordering. Admin toggles use `admin.leaderboard.setVisibility({ public: visible })`. Avoid caching private board entries outside the current component; use the server response on refresh.
 
 ## Extending UI safely
 

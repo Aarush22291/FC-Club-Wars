@@ -4,12 +4,7 @@ import { useConfirmation } from "@/components/confirmation";
 
 import { useState, useRef } from "react";
 import type { Day, Member, TeamDetail } from "@/contracts/models";
-import {
-  FIXED_MEMBERS,
-  TEAM_LIMIT,
-  VARIABLE_LIMIT,
-  variableIds,
-} from "@/contracts/roster";
+import { DAILY_LIMIT, FIXED_MEMBERS, VARIABLE_LIMIT } from "@/contracts/roster";
 import { clubWarsApi, type MemberInput } from "@/lib/api";
 import { Feedback, FetchState, useApi, useMutation } from "./api-state";
 
@@ -54,9 +49,6 @@ export function TeamRosterEditor({
   const [reuse, setReuse] = useState("");
   const dayDirty = useRef(false);
   const roster = team.rosters.find((row) => row.day === day);
-  const used = variableIds(team.rosters).size;
-  const reuseOnly =
-    used >= VARIABLE_LIMIT && (roster?.variable.length ?? 0) < VARIABLE_LIMIT;
   const disabled =
     constants.pending || variables.pending || details.pending || loading;
   const dayEditDisabled =
@@ -163,15 +155,10 @@ export function TeamRosterEditor({
               ))}
             </div>
             <p>
-              {roster.count}/{TEAM_LIMIT} members on Day {day} · {used}/
-              {VARIABLE_LIMIT} variable members across both days
+              {roster.count}/{DAILY_LIMIT} members ·{" "}
+              {VARIABLE_LIMIT - roster.variable.length} variable slots remaining
+              on Day {day}
             </p>
-            {used === VARIABLE_LIMIT && (
-              <p>
-                All four variable slots are in use. To bring in someone new,
-                remove or replace a member on every day they appear.
-              </p>
-            )}
             {roster.attendanceLocked && (
               <p>
                 Attendance has begun for this day.{" "}
@@ -250,23 +237,18 @@ export function TeamRosterEditor({
                   <input
                     name="name"
                     maxLength={120}
-                    disabled={reuseOnly || !!reuse}
-                    required={!reuseOnly && !reuse}
+                    disabled={!!reuse}
+                    required={!reuse}
                   />
                 </label>
                 <label>
-                  {reuseOnly
-                    ? "Choose a member from the other day"
-                    : "Or reuse a member from the other day"}{" "}
+                  Or reuse a member from the other day{" "}
                   <select
                     name="existingMemberId"
-                    required={reuseOnly}
                     value={reuse}
                     onChange={(event) => setReuse(event.target.value)}
                   >
-                    <option value="">
-                      {reuseOnly ? "Select member" : "New member"}
-                    </option>
+                    <option value="">New member</option>
                     {team.rosters
                       .find((row) => row.day !== day)
                       ?.variable.filter(

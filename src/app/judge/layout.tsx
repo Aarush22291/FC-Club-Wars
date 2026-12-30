@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { requireDashboardPage } from "@/server/auth/pages";
+import { requireJudgingPage } from "@/server/auth/pages";
 import { DashboardNav } from "@/components/dashboard-nav";
 
 export const dynamic = "force-dynamic";
@@ -10,12 +10,15 @@ export default async function JudgeLayout({
 }: {
   children: ReactNode;
 }) {
-  await requireDashboardPage("/judge");
+  const actor = await requireJudgingPage();
   return (
     <>
       <DashboardNav
         label="Judge dashboard"
         links={[
+          ...(actor.role === "STAFF"
+            ? [{ href: "/staff", title: "Staff dashboard" }]
+            : []),
           { href: "/judge", title: "Assigned teams" },
           { href: "/notifications", title: "Inbox" },
         ]}

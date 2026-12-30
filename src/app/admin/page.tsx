@@ -26,6 +26,9 @@ export default async function AdminDashboard() {
             </Link>
           </li>
           <li>
+            <Link href="/admin/staff">Manage delegated staff permissions</Link>
+          </li>
+          <li>
             <Link href="/admin/leaderboard">Preview or publish rankings</Link>
           </li>
           <li>

@@ -70,6 +70,9 @@ function visibleNotice(actor: Me, teamId: string | null) {
     or(
       eq(notifications.audience, "ALL"),
       eq(notifications.audience, actor.role),
+      actor.role === "STAFF" && actor.permissions?.includes("JUDGING")
+        ? eq(notifications.audience, "JUDGE")
+        : undefined,
     ),
     teamId
       ? or(isNull(notifications.teamId), eq(notifications.teamId, teamId))

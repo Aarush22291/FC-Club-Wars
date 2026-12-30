@@ -25,6 +25,7 @@ import {
   isUniqueViolation,
   lockActor,
   lockTeam,
+  lockEvent,
   type Reader,
   type Transaction,
 } from "./access";
@@ -318,6 +319,7 @@ export async function reviewApproval(
 ) {
   requireRole(actor, "ADMIN");
   return getDb().transaction(async (tx) => {
+    await lockEvent(tx, actor);
     const team = await lockTeam(tx, actor, teamId, version);
     const [updated] = await tx
       .update(teams)
@@ -338,6 +340,7 @@ export async function reviewApproval(
 export async function archiveTeam(actor: Me, teamId: string, version: number) {
   requireRole(actor, "ADMIN");
   await getDb().transaction(async (tx) => {
+    await lockEvent(tx, actor);
     const team = await lockTeam(tx, actor, teamId, version);
     await tx
       .update(teams)
@@ -574,18 +577,6 @@ export async function changeVariable(
           "This member is already on the day roster.",
         );
       }
-      // Only the selected day's association is replaced. The outgoing member
-      // still occupies a slot if they also participate on the other day.
-      const remaining = rows.filter(
-        (row) => row.day !== 0 && !(row.day === day && row.id === memberId),
-      );
-      const ids = new Set(remaining.map((row) => row.id));
-      if (ids.add(replacementMember.id).size > VARIABLE_LIMIT)
-        throw new ApiError(
-          409,
-          "ROSTER_LIMIT",
-          "Only four different variable members are allowed across both days. Reuse a member or free a slot first.",
-        );
       await tx
         .insert(roster)
         .values({ teamId, memberId: replacementMember.id, day });

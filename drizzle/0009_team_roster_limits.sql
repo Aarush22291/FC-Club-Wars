@@ -7,22 +7,26 @@ LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 DECLARE
   locked boolean;
   fixed_count integer;
-  variable_count integer;
-  total_count integer;
+  day_one_count integer;
+  day_two_count integer;
 BEGIN
   SELECT constants_locked INTO locked FROM public.teams
     WHERE id = target FOR NO KEY UPDATE;
   IF NOT FOUND THEN RETURN; END IF;
 
   SELECT count(*) FILTER (WHERE day = 0),
-         count(DISTINCT member_id) FILTER (WHERE day <> 0),
-         count(DISTINCT member_id)
-    INTO fixed_count, variable_count, total_count
+         count(*) FILTER (WHERE day = 1),
+         count(*) FILTER (WHERE day = 2)
+    INTO fixed_count, day_one_count, day_two_count
     FROM public.roster WHERE team_id = target;
 
   IF fixed_count <> (CASE WHEN locked THEN 4 ELSE 0 END)
-     OR variable_count > 4
-     OR total_count <> fixed_count + variable_count THEN
+     OR day_one_count > 4 OR day_two_count > 4
+     -- A variable can attend both days, but cannot also occupy a fixed slot.
+     OR EXISTS (
+       SELECT 1 FROM public.roster WHERE team_id = target
+       GROUP BY member_id HAVING min(day) = 0 AND max(day) > 0
+     ) THEN
     RAISE EXCEPTION 'Invalid two-day roster for team %', target
       USING ERRCODE = '23514', CONSTRAINT = 'team_roster_limits';
   END IF;

@@ -54,12 +54,16 @@ test("the fixed roster accepts four distinct people and rejects repeated names o
   );
 });
 
-test("team responses share fixed members and count a variable only once across days", () => {
+test("team responses allow four different variables per day and share the fixed four", () => {
   const valid = (...rosters: ReturnType<typeof day>[]) =>
     apiResponses.teamDetail.safeParse({ ...team, rosters }).success;
   assert.ok(valid(day(1), day(2)));
   assert.ok(valid(day(2, variables.slice(2)), day(1, variables.slice(0, 2))));
-  assert.ok(!valid(day(1), day(2, [member("Ninth")])));
+  const otherVariables = ["I", "J", "K", "L"].map(member);
+  assert.ok(valid(day(1), day(2, otherVariables)));
+  const tooMany = [...variables, member("Extra")];
+  assert.ok(!valid(day(1, tooMany), day(2, [])));
+  assert.ok(!valid(day(1, []), day(2, tooMany)));
   assert.ok(!valid(day(1), day(2, [], [...fixed.slice(1), member("Other")])));
   assert.ok(!valid(day(1), day(2, [fixed[0]])));
   assert.ok(!valid(day(1), day(2, [variables[0], variables[0]])));

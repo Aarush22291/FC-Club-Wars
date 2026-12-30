@@ -104,8 +104,7 @@ export async function exerciseReviewUi(
     await dayTwo.click();
     await admin.getByText("5/8 members", { exact: false }).waitFor();
     const add = admin.getByRole("group", { name: "Add variable member" });
-    assert.ok(await add.getByLabel("Name", { exact: true }).isDisabled());
-    await add.getByRole("combobox").selectOption({ index: 1 });
+    await add.getByLabel("Name", { exact: true }).fill("Browser variable");
     await add.getByRole("button", { name: "Add member" }).click();
     await admin.getByText("6/8 members", { exact: false }).waitFor();
     await admin.getByText("Saved.", { exact: true }).waitFor();
@@ -269,6 +268,16 @@ export async function exerciseReviewUi(
       .getByText("Leaderboard not available.", { exact: true })
       .waitFor();
     assert.equal(await publicBoard.getByRole("table").count(), 0);
+    await admin.bringToFront();
+    await admin.getByRole("button", { name: "Publish leaderboard" }).click();
+    await admin
+      .getByRole("dialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
+    await admin.getByRole("heading", { name: "Visibility: Public" }).waitFor();
+    await publicBoard.bringToFront();
+    // No reload here, the waiting page should open by itself.
+    await row.getByText("975.00", { exact: true }).waitFor({ timeout: 15_000 });
     await admin.goto(`${baseUrl}/admin/notifications`);
     await admin
       .getByLabel("Title", { exact: true })

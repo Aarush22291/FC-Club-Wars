@@ -1,13 +1,8 @@
 import { z } from "zod";
 import type * as Models from "./models";
-import { approvalStatuses, roles } from "./models";
+import { approvalStatuses, roles, staffPermissions } from "./models";
 import { daySchema as day, versionSchema as version } from "./validation";
-import {
-  FIXED_MEMBERS,
-  TEAM_LIMIT,
-  VARIABLE_LIMIT,
-  variableIds,
-} from "./roster";
+import { DAILY_LIMIT, FIXED_MEMBERS, VARIABLE_LIMIT } from "./roster";
 
 const id = z.string();
 const approval = z.enum(approvalStatuses);
@@ -25,7 +20,7 @@ const roster = z
       .array(member)
       .refine((rows) => !rows.length || rows.length === FIXED_MEMBERS),
     variable: z.array(member).max(VARIABLE_LIMIT),
-    count: z.number().int().min(0).max(TEAM_LIMIT),
+    count: z.number().int().min(0).max(DAILY_LIMIT),
     version,
     attendanceLocked: z.boolean(),
   })
@@ -58,8 +53,7 @@ const teamDetail = teamSummary
       fixed.size === (constantsLocked ? FIXED_MEMBERS : 0) &&
       second.constant.length === fixed.size &&
       second.constant.every((m) => fixed.has(m.id)) &&
-      rosters.every((row) => row.version === version) &&
-      variableIds(rosters).size <= VARIABLE_LIMIT
+      rosters.every((row) => row.version === version)
     );
   });
 const round = z.object({
@@ -67,6 +61,8 @@ const round = z.object({
   name: z.string(),
   order: z.number().int(),
   isActive: z.boolean(),
+  incompleteCloseReason: z.string().nullable().optional(),
+  incompleteCloseMissingCount: z.number().int().nullable().optional(),
   criteria: z.array(z.object({ id, name: z.string(), maxScore: z.number() })),
   version,
 });
@@ -114,19 +110,21 @@ const attendance = z.object({
         status: z.enum(["PRESENT", "ABSENT", "UNMARKED"]),
       }),
     )
-    .max(TEAM_LIMIT),
+    .max(DAILY_LIMIT),
 });
 const judge = z.object({
   id,
   name: z.string(),
   email: z.string(),
   isActive: z.boolean(),
+  isStaff: z.boolean().optional(),
 });
 
 const me = z.object({
   id,
   name: z.string(),
   role: z.enum(roles),
+  permissions: z.array(z.enum(staffPermissions)).optional(),
   teamId: id.optional(),
   approvalStatus: approval.optional(),
   approvalReason: z.string().nullable().optional(),

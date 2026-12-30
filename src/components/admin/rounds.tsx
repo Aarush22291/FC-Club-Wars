@@ -3,6 +3,7 @@
 import { useConfirmation } from "@/components/confirmation";
 
 import { useState } from "react";
+import type { RoundCompletion } from "@/contracts/round-completion";
 import type { Round } from "@/contracts/models";
 import {
   Feedback,
@@ -102,6 +103,15 @@ export function RoundsPage({ initial }: { initial?: Round[] }) {
   const create = useMutation(source.refresh);
   const [formVersion, setFormVersion] = useState(0);
   const active = source.data?.find((round) => round.isActive);
+  const [completionOffset, setCompletionOffset] = useState(0);
+  const completion = useApi(
+    active
+      ? clubWarsApi.admin.rounds.completion(active.id, {
+          limit: 50,
+          offset: completionOffset,
+        })
+      : null,
+  );
   return (
     <>
       <h1>Rounds</h1>
@@ -138,14 +148,71 @@ export function RoundsPage({ initial }: { initial?: Round[] }) {
         </form>
         <Feedback {...create} />
       </section>
+      {active && (
+        <section>
+          <h2>Round completion: {active.name}</h2>
+          <button
+            type="button"
+            onClick={() => void completion.refresh()}
+            disabled={completion.loading}
+          >
+            Refresh completion
+          </button>
+          <FetchState {...completion} onRetry={completion.refresh}>
+            {completion.data && (
+              <>
+                <p>
+                  {completion.data.completedCount} of{" "}
+                  {completion.data.requiredCount} eligible teams evaluated.{" "}
+                  {completion.data.missingCount} missing.
+                </p>
+                <ul>
+                  {completion.data.missing.map((team) => (
+                    <li key={team.teamId}>
+                      {team.teamName} ·{" "}
+                      {team.reason.replaceAll("_", " ").toLowerCase()}
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  disabled={completionOffset === 0 || completion.loading}
+                  onClick={() =>
+                    setCompletionOffset((previous) =>
+                      Math.max(0, previous - 50),
+                    )
+                  }
+                >
+                  Previous missing teams
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    completion.data.nextOffset === null || completion.loading
+                  }
+                  onClick={() =>
+                    setCompletionOffset(completion.data!.nextOffset!)
+                  }
+                >
+                  Next missing teams
+                </button>
+              </>
+            )}
+          </FetchState>
+        </section>
+      )}
       <FetchState {...source} onRetry={source.refresh}>
         {source.data?.length === 0 && <p>No rounds configured.</p>}
         {source.data?.map((round) => (
           <RoundEditor
-            key={round.id}
+            key={`${round.id}-${active?.id ?? "none"}-${active?.version ?? 0}`}
             round={round}
             active={active}
-            refresh={source.refresh}
+            completion={completion.data ?? undefined}
+            refresh={async () => {
+              setCompletionOffset(0);
+              await Promise.all([source.refresh(), completion.refresh()]);
+            }}
             loading={source.loading}
           />
         ))}
@@ -156,11 +223,13 @@ export function RoundsPage({ initial }: { initial?: Round[] }) {
 function RoundEditor({
   round,
   active,
+  completion,
   refresh,
   loading,
 }: {
   round: Round;
   active?: Round;
+  completion?: RoundCompletion;
   refresh: () => Promise<void>;
   loading: boolean;
 }) {
@@ -169,6 +238,7 @@ function RoundEditor({
   const edit = useMutation(refresh);
   const remove = useMutation(refresh);
   const [replace, setReplace] = useState(false);
+  const [incompleteReason, setIncompleteReason] = useState("");
   const busy = loading || activation.pending || edit.pending || remove.pending;
   return (
     <section>
@@ -176,6 +246,22 @@ function RoundEditor({
         {round.order}. {round.name}
       </h2>
       <p>{round.isActive ? "Active" : "Inactive"}</p>
+      {round.incompleteCloseReason && (
+        <p>
+          Last incomplete closure ({round.incompleteCloseMissingCount} missing):{" "}
+          {round.incompleteCloseReason}
+        </p>
+      )}
+      {active && Boolean(completion?.missingCount || activation.error) && (
+        <label>
+          Reason to close with missing evaluations (administrator exception)
+          <input
+            value={incompleteReason}
+            maxLength={500}
+            onChange={(event) => setIncompleteReason(event.target.value)}
+          />
+        </label>
+      )}
       <ul>
         {round.criteria.map((criterion) => (
           <li key={criterion.id}>
@@ -189,9 +275,11 @@ function RoundEditor({
         onClick={async () => {
           if (
             await confirm(
-              round.isActive
-                ? "Deactivate this round?"
-                : "Switch the active round?",
+              incompleteReason.trim()
+                ? "Close the active round even if evaluations are missing? The reason will be recorded in audit history."
+                : round.isActive
+                  ? "Deactivate this round?"
+                  : "Switch the active round?",
             )
           )
             void activation.run(() =>
@@ -202,6 +290,9 @@ function RoundEditor({
                 expectedActive: active
                   ? { id: active.id, version: active.version }
                   : null,
+                ...(incompleteReason.trim()
+                  ? { incompleteReason: incompleteReason.trim() }
+                  : {}),
               }),
             );
         }}

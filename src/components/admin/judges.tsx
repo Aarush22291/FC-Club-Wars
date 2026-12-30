@@ -127,7 +127,12 @@ export function JudgesPage({
                         <option
                           key={judge.id}
                           value={judge.id}
-                          disabled={!judge.isActive}
+                          disabled={
+                            !judge.isActive &&
+                            assignments.data!.find(
+                              (assignment) => assignment.teamId === team.id,
+                            )?.judgeId !== judge.id
+                          }
                         >
                           {judge.name} {!judge.isActive ? "(revoked)" : ""}
                         </option>
@@ -169,10 +174,11 @@ function JudgeRow({
     <div>
       <p>
         {judge.name} · {judge.email} · {judge.isActive ? "Active" : "Revoked"}
+        {judge.isStaff && " · Managed through Staff permissions"}
       </p>
       <button
         type="button"
-        disabled={!judge.isActive || mutation.pending}
+        disabled={judge.isStaff || !judge.isActive || mutation.pending}
         onClick={async () => {
           if (await confirm("Revoke judge access?"))
             void mutation.run(() => clubWarsApi.admin.judges.revoke(judge.id));

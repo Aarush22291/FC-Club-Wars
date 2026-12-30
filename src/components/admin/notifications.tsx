@@ -20,6 +20,7 @@ const audienceLabels = {
   REP: "Representatives",
   JUDGE: "Judges",
   ADMIN: "Administrators",
+  STAFF: "Delegated staff",
 } as const;
 
 function localTimestamp(value: FormDataEntryValue | null): string | undefined {

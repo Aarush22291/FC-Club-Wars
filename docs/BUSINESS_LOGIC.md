@@ -19,8 +19,8 @@ Admins can create a pending team for an existing eligible provider identity, ren
 | Constant members          | `putConstants` accepts exactly four distinct same-team members, stores them under day 0, sets constantsLocked.                                                        |
 | Representative lock       | Rep can submit constants once, only before either day's attendance starts. Existing lock or attendance lock returns CONSTANT_LOCKED.                                  |
 | Administrative correction | Admin can replace all four constants including after attendance begins, subject to distinctness and variable overlap rules.                                           |
-| Variable members          | Both days draw from one pool of up to four distinct members. A representative or admin can add, replace or remove a day membership.                                   |
-| Team cap                  | Four fixed slots plus four variable slots allow at most eight distinct people on the current two-day roster.                                                          |
+| Variable members          | `changeVariable` enforces at most four per day. Can add, replace, or remove a membership on day 1 or day 2.                                                           |
+| Daily cap                 | Four shared constants plus up to four variables => at most eight per day.                                                                                             |
 | Identity reuse            | A member can be variable on both days. Constants may not be variable on either day. Duplicate day membership is rejected.                                             |
 | Names                     | Providing a name resolves a case-insensitive existing same-team member or creates one. Providing existingMemberId explicitly selects a same-team record.              |
 | Admin rename              | `updateMember` uses member version, rejects duplicate names within a team, bumps both member and team versions.                                                       |
@@ -31,12 +31,10 @@ Illustrative roster:
 | Slot      | Day 1      | Day 2      |
 | --------- | ---------- | ---------- |
 | Constants | A, B, C, D | A, B, C, D |
-| Variables | E, F, G, H | E, G       |
-| Count     | 8          | 6          |
+| Variables | E, F, G, H | I, J, K, L |
+| Count     | 8          | 8          |
 
-This team can add F or H on Day 2. Adding I would exceed eight distinct members. Replacing H on Day 1 with I works because H leaves the roster. Replacing E with I on only one day would still leave E on the other day, so it fails. The service checks the resulting roster under the team row lock. Replacing a member with themselves leaves the version unchanged. Removed member records and historical attendance snapshots do not occupy slots.
-
-Before the initial constant submission the four fixed slots stay reserved. Attendance can begin with the available roster, so operators must coordinate roster completion.
+With four different variable members each day, the club has twelve distinct people across the event. Reusing a variable member takes one slot on each day they attend. The daily cap is enforced under the same team row lock for every roster change. A variable member removal deletes only the day-specific association; member identity remains available for history/reuse. Replacing a member is an atomic association change, not a rename that might accidentally affect another day. Same-member replacement is a no-op. Before constants are first submitted, the current constant list can be empty; attendance may begin with the available roster, so operators must coordinate roster completion.
 
 The current team detail response includes both days and lock flags. Each update with a required version uses the team version, except admin member-name edits use the member version. Any roster/member changes may invalidate another open team form.
 
@@ -84,11 +82,21 @@ There is no payment gateway integration; admin verification concerns the uploade
 - Admin roster/name corrections can affect live rosters without rewriting snapshots. A dedicated historical snapshot correction workflow is still pending.
 - `attendanceCsv` in [csv.ts](../src/server/services/csv.ts) escapes quotes, commas and line breaks, prefixes formula-like cell values, and writes day, club, member ID, name and status.
 
+## Round completion validation
+
+Before explicit deactivation or switching from an active round, the service obtains the existing exclusive event lock and counts approved, nonarchived teams. Each requires an assigned judge's evaluation containing every criterion for the closing round. Unassigned teams, missing evaluations and incomplete criterion rows appear as distinct reasons. Approval, archive, assignment, score writes and round transitions participate in the event lock protocol so the closure check cannot silently race a scoring or eligibility change. The completion report is a current-state view; historical reports can change as eligibility changes.
+
+An incomplete round returns HTTP 409 `ROUND_INCOMPLETE`. An administrator may deliberately close or switch by supplying a nonblank `incompleteReason` up to 500 characters, for example when suspending judging during an incident. The actual missing count and reason are stored on the closed round, and the audit trigger retains the previous and resulting values. Reactivation clears the current closure metadata while preserving audit history. A complete round can close without an override. This provisional policy and the treatment of unassigned approved clubs require organizer review before production.
+
+## Delegated staff
+
+The ADMIN staff API provisions or updates granular `PAYMENTS`, `ATTENDANCE` and `JUDGING` grants. Payment and attendance staff can operate across eligible resources of their own domain; they cannot mutate team approvals or roster membership. Staff with `JUDGING` appear in the existing judge assignment interface. Their scoring obeys the same active-round, team assignment, rubric and version rules as legacy judges. If judging permission is removed, retained assignments and evaluations are preserved and no new scores may be submitted by that account. A versioned staff update can restore access. Each permission or activation change is auditable.
+
 ## Judge management and assignments (D07, D13, D16)
 
 [judges.ts](../src/server/services/judges.ts) lists judge app accounts joined to managed provider identity name/email, provisions existing identities, revokes role activity and stores full team-to-judge mappings with an ETag comparison under the event lock. A judge may handle many teams; each team may have one judge across rounds.
 
-`setAssignments` checks duplicate team IDs, locks event state, compares the complete supplied mapping with previous rows, and validates all changed mappings reference active judges and approved nonarchived teams. It checks removed or changed assignments for any existing evaluation before deleting/inserting rows. An existing scored team mapping cannot be changed, preserving its original scoring authority. Empty mapping removes all unscored assignments if valid. Existing unchanged assignments can remain after their terms of eligibility change; `judgeTeams` and submission still filter current eligibility.
+`setAssignments` checks duplicate team IDs, locks event state, compares the complete supplied mapping with previous rows, and validates all changed mappings reference active JUDGE or STAFF with `JUDGING` permission and approved nonarchived teams. It checks removed or changed assignments for any existing evaluation before deleting/inserting rows. An existing scored team mapping cannot be changed, preserving its original scoring authority. Empty mapping removes all unscored assignments if valid. Existing unchanged assignments can remain after their terms of eligibility change; `judgeTeams` and submission still filter current eligibility.
 
 Revocation sets isActive=false. It preserves assignments/evaluations and prevents further judging. Since scored mappings cannot change and there is no reactivation endpoint, revoking a judge with scored teams can leave those teams without a scoring judge for later rounds. Plan operational recovery with the organizers before using this flow. Automatic equal distribution is deferred; currently admins balance manually.
 
@@ -142,7 +150,7 @@ An approved nonarchived team is included even with no evaluation. Equal weights 
 
 `rankTeams` uses exact rational BigInt comparison, descending order, shared competition ranking (1,1,3) and stable team-ID order for exact ties. It rounds to two decimal places only for display. More than one evaluation per team/round or invalid stored maxima causes an internal error, protecting against inconsistent persisted scoring data.
 
-All writes are reflected on the next GET after commit; the [Leaderboard](../src/components/leaderboard.tsx) client polls approximately every second while visible and settled, using quiet background refresh and exponential backoff for transient errors. Previously received standings remain visible with a stale-status message during temporary failures; explicit privacy or authorization errors remove them. Hiding the board removes the data on subsequent refresh; a private-state public screen has a manual Check availability action. This is request-driven refresh rather than realtime push. Latency and audience capacity require staging verification.
+All writes are reflected on the next GET after commit; the [Leaderboard](../src/components/leaderboard.tsx) client polls approximately every second while visible and settled, using quiet background refresh and exponential backoff for transient errors. Previously received standings remain visible with a stale-status message during temporary failures; explicit privacy or authorization errors remove them. Hiding the board removes the data on subsequent refresh; a private-state public screen checks again about every ten seconds while visible and opens once the board is published. It also has a Check availability button. This is request-driven refresh rather than realtime push. Latency and audience capacity require staging verification.
 
 ## Extending rules
 

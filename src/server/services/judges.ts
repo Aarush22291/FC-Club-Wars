@@ -7,14 +7,14 @@ import { getDb } from "@/db";
 import { appUsers, evaluations, judgeAssignments, teams } from "@/db/schema";
 import { ApiError } from "@/server/http/errors";
 import { providerIdentity } from "@/server/auth/provider-identity";
-import { requireRole } from "@/server/auth/policy";
+import { requirePermission, requireRole } from "@/server/auth/policy";
 import { lockEvent, type Reader } from "./access";
 import { logoUrl } from "./teams";
 
 export async function listJudges(actor: Me, page?: ListPage): Promise<Judge[]> {
   requireRole(actor, "ADMIN");
   const result = await getDb().execute<Judge>(
-    sql`select a.id, coalesce(u.name, 'Judge') as name, coalesce(u.email, '') as email, a.is_active as "isActive" from app_users a left join neon_auth."user" u on u.id::text = a.id where a.role = 'JUDGE' order by name, a.id limit ${page?.take ?? 2147483647} offset ${page?.offset ?? 0}`,
+    sql`select a.id, coalesce(u.name, 'Judge') as name, coalesce(u.email, '') as email, (a.is_active and (a.role = 'JUDGE' or 'JUDGING' = any(a.permissions))) as "isActive", (a.role = 'STAFF') as "isStaff" from app_users a left join neon_auth."user" u on u.id::text = a.id where a.role = 'JUDGE' or (a.role = 'STAFF' and ('JUDGING' = any(a.permissions) or exists(select 1 from judge_assignments j where j.judge_id = a.id))) order by name, a.id limit ${page?.take ?? 2147483647} offset ${page?.offset ?? 0}`,
   );
   return result.rows;
 }
@@ -126,7 +126,7 @@ export async function setAssignments(
         .where(
           and(
             inArray(appUsers.id, judgeIds),
-            eq(appUsers.role, "JUDGE"),
+            sql`(${appUsers.role} = 'JUDGE' or (${appUsers.role} = 'STAFF' and 'JUDGING' = any(${appUsers.permissions})))`,
             eq(appUsers.isActive, true),
           ),
         )
@@ -191,7 +191,7 @@ export async function judgeTeams(
   page?: ListPage,
   db: Reader = getDb(),
 ) {
-  requireRole(actor, "JUDGE");
+  requirePermission(actor, "JUDGING");
   const rows = await db
     .select({ id: teams.id, name: teams.name, logoKey: teams.logoKey })
     .from(judgeAssignments)

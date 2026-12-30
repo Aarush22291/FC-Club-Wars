@@ -17,10 +17,10 @@ GRANT SELECT, INSERT, UPDATE ON
 GRANT DELETE ON public.registration_limits TO :"runtime_role";
 REVOKE INSERT ON public.app_users FROM :"runtime_role";
 GRANT SELECT ON public.app_users TO :"runtime_role";
-GRANT INSERT (id, role) ON public.app_users TO :"runtime_role";
+GRANT INSERT (id, role, permissions) ON public.app_users TO :"runtime_role";
 REVOKE UPDATE ON public.app_users FROM :"runtime_role";
 REVOKE UPDATE (id, role, created_at) ON public.app_users FROM :"runtime_role";
-GRANT UPDATE (is_active, updated_at) ON public.app_users TO :"runtime_role";
+GRANT UPDATE (is_active, updated_at, permissions, staff_version) ON public.app_users TO :"runtime_role";
 
 GRANT SELECT, INSERT, DELETE ON
   public.roster, public.criteria, public.criterion_scores,
