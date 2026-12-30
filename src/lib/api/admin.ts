@@ -1,3 +1,4 @@
+import { roundCompletionSchema } from "@/contracts/round-completion";
 import type { Approval, Day, Payment } from "@/contracts/models";
 import type {
   ActivationInput,
@@ -107,6 +108,11 @@ export const adminApi = {
       binary(`${paymentPath(paymentId)}/evidence`, "image/webp"),
   },
   rounds: {
+    completion: (roundId: string, page: Pagination = {}) =>
+      query(
+        withQuery(`${roundPath(roundId)}/completion`, page),
+        roundCompletionSchema,
+      ),
     list: (page: Pagination = {}) =>
       query(withQuery(roundsPath, page), responses.rounds),
     create: (input: RoundCreateInput, options?: ApiRequestOptions) =>

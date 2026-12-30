@@ -3,13 +3,13 @@ import { and, eq } from "drizzle-orm";
 import type { JudgeDashboard, Me } from "@/contracts/models";
 import { getDb } from "@/db";
 import { rounds, evaluations } from "@/db/schema";
-import { requireRole } from "@/server/auth/policy";
+import { requirePermission } from "@/server/auth/policy";
 import { roundDtos } from "./rounds";
 import { judgeTeams } from "./judges";
 import { evaluationDtos } from "./evaluations";
 
 export async function judgeDashboard(actor: Me): Promise<JudgeDashboard> {
-  requireRole(actor, "JUDGE");
+  requirePermission(actor, "JUDGING");
   return getDb().transaction(
     async (tx) => {
       const [round] = await roundDtos(

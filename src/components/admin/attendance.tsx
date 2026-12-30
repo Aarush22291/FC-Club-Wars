@@ -14,7 +14,9 @@ import { clubWarsApi } from "@/lib/api";
 
 export function AttendancePage({
   initial,
+  delegated = false,
 }: {
+  delegated?: boolean;
   initial?: { teams: TeamSummary[]; attendance: AttendanceTeam[] };
 }) {
   const confirm = useConfirmation();
@@ -31,10 +33,19 @@ export function AttendancePage({
   const [day, setDay] = useState<Day>(1);
   const [teamId, setTeamId] = useState("");
   const teams = useApi(
-    clubWarsApi.admin.teams.list(),
+    delegated ? null : clubWarsApi.admin.teams.list(),
     undefined,
     initial ? { data: initial.teams } : undefined,
   );
+  const delegatedTeams = useApi(
+    delegated ? clubWarsApi.admin.attendance.list({ day }) : null,
+  );
+  const choices = delegated
+    ? delegatedTeams.data?.map((row) => ({
+        id: row.teamId,
+        name: row.teamName,
+      }))
+    : teams.data;
   const filter = { day, teamId: teamId || undefined };
   const source = useApi(
     clubWarsApi.admin.attendance.list(filter),
@@ -56,6 +67,11 @@ export function AttendancePage({
           </button>
         ))}
       </div>
+      {delegatedTeams.error && (
+        <FetchState {...delegatedTeams} onRetry={delegatedTeams.refresh}>
+          <p>Club filter unavailable.</p>
+        </FetchState>
+      )}
       {teams.error && (
         <FetchState {...teams} onRetry={teams.refresh}>
           <p>Team filter unavailable.</p>
@@ -71,7 +87,7 @@ export function AttendancePage({
         }}
       >
         <option value="">All clubs</option>
-        {teams.data?.map((team) => (
+        {choices?.map((team) => (
           <option key={team.id} value={team.id}>
             {team.name}
           </option>

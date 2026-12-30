@@ -8,6 +8,7 @@ import { mutate, query } from "./operations";
 import { teamApi } from "./teams";
 import { recoveryApi } from "./recovery";
 import { adminNotificationApi, notificationApi } from "./notifications";
+import { staffApi } from "./staff";
 import { auditApi } from "./audit";
 
 const leaderboardPath = "/api/leaderboard";
@@ -19,7 +20,7 @@ export const clubWarsApi = {
   register: (input: RegistrationInput, options?: ApiRequestOptions) =>
     mutate("/api/registration", "POST", responses.registration, input, options),
   team: teamApi,
-  admin: { ...adminApi, notifications: adminNotificationApi },
+  admin: { ...adminApi, notifications: adminNotificationApi, staff: staffApi },
   recovery: recoveryApi,
   notifications: notificationApi,
   audit: auditApi,
@@ -44,3 +45,7 @@ export type * from "@/contracts/requests";
 export type * from "@/contracts/recovery";
 export type * from "@/contracts/notifications";
 export type * from "@/contracts/audit";
+
+export type * from "@/contracts/staff";
+
+export type * from "@/contracts/round-completion";

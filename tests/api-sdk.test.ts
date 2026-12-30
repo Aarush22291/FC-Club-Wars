@@ -233,7 +233,58 @@ type OperationCase = {
   data: unknown;
   execute: () => Promise<unknown>;
 };
+const delegatedStaff = {
+  id: "fixture-staff",
+  name: "Synthetic Staff",
+  email: "staff@example.invalid",
+  permissions: ["PAYMENTS"] as const,
+  version: 1,
+  isActive: true,
+};
+const staffProvision = {
+  userId: delegatedStaff.id,
+  permissions: ["PAYMENTS" as const],
+};
+const staffEdit = {
+  permissions: ["ATTENDANCE" as const],
+  isActive: true,
+  version: 1,
+};
+const completion = {
+  roundId,
+  requiredCount: 1,
+  completedCount: 0,
+  missingCount: 1,
+  missing: [
+    { teamId, teamName: team.name, judgeId: null, reason: "UNASSIGNED" },
+  ],
+  nextOffset: null,
+};
 const jsonOperations: OperationCase[] = [
+  {
+    path: "/api/admin/staff",
+    data: [delegatedStaff],
+    execute: () => api.admin.staff.list().get(),
+  },
+  {
+    path: "/api/admin/staff",
+    method: "POST",
+    body: staffProvision,
+    data: delegatedStaff,
+    execute: () => api.admin.staff.provision(staffProvision),
+  },
+  {
+    path: "/api/admin/staff/fixture-staff",
+    method: "PATCH",
+    body: staffEdit,
+    data: { ...delegatedStaff, ...staffEdit, version: 2 },
+    execute: () => api.admin.staff.update(delegatedStaff.id, staffEdit),
+  },
+  {
+    path: `${adminRound}/completion`,
+    data: completion,
+    execute: () => api.admin.rounds.completion(roundId).get(),
+  },
   { path: "/api/me", data: me, execute: () => api.me().get() },
   {
     path: "/api/registration",
@@ -885,7 +936,7 @@ test("the SDK inventory includes every implemented application route and method"
     ...downloads.map(({ url }) => ({ path: url, method: "GET" })),
   ].map(
     ({ path, method }) =>
-      `${method} ${path.split("?")[0].replaceAll(teamId, "*").replaceAll(memberId, "*").replaceAll(roundId, "*").replaceAll(paymentId, "*").replaceAll(encodeURIComponent(judgeId), "*")}`,
+      `${method} ${path.split("?")[0].replaceAll(teamId, "*").replaceAll(memberId, "*").replaceAll(roundId, "*").replaceAll(paymentId, "*").replaceAll(encodeURIComponent(judgeId), "*").replaceAll(delegatedStaff.id, "*")}`,
   );
   assert.deepEqual(coverage.sort(), routes.sort());
 });

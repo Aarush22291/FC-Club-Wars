@@ -1,10 +1,10 @@
 import { idSchema } from "@/contracts/validation";
-import { protectedRoute } from "@/server/http/route";
+import { permittedRoute } from "@/server/http/route";
 import { validate } from "@/server/http/validation";
 import { readEvidence } from "@/server/services/payments";
 
-export const GET = protectedRoute<{ paymentId: string }>(
-  "ADMIN",
+export const GET = permittedRoute<{ paymentId: string }>(
+  "PAYMENTS",
   async (_request, params, actor) =>
     readEvidence(actor, validate(idSchema, params.paymentId)),
 );

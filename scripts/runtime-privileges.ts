@@ -30,7 +30,11 @@ export async function assertRuntimePrivileges(pool: Pool) {
       or has_column_privilege(current_user, 'public.app_users', 'created_at', 'UPDATE')
       or has_column_privilege(current_user, 'public.app_users', 'is_active', 'INSERT')
       or has_column_privilege(current_user, 'public.app_users', 'created_at', 'INSERT')
-      or has_column_privilege(current_user, 'public.app_users', 'updated_at', 'INSERT')) as "privilegedColumns",
+      or has_column_privilege(current_user, 'public.app_users', 'updated_at', 'INSERT')
+      or has_column_privilege(current_user, 'public.app_users', 'staff_version', 'INSERT')
+      or not has_column_privilege(current_user, 'public.app_users', 'permissions', 'INSERT')
+      or not has_column_privilege(current_user, 'public.app_users', 'permissions', 'UPDATE')
+      or not has_column_privilege(current_user, 'public.app_users', 'staff_version', 'UPDATE')) as "privilegedColumns",
     (has_column_privilege(current_user, 'neon_auth."user"', 'id', 'SELECT')
       and has_column_privilege(current_user, 'neon_auth."user"', 'name', 'SELECT')
       and has_column_privilege(current_user, 'neon_auth."user"', 'email', 'SELECT')) as "authIdentityRead",

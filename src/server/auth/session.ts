@@ -39,6 +39,7 @@ export async function getActor(identity: Identity): Promise<Me> {
   const [account] = await getDb()
     .select({
       role: appUsers.role,
+      permissions: appUsers.permissions,
       isActive: appUsers.isActive,
       teamId: teams.id,
       approvalStatus: teams.approvalStatus,

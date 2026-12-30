@@ -2,7 +2,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { ApiError } from "@/server/http/errors";
-import { dashboardPath } from "./policy";
+import { dashboardPath, hasPermission } from "./policy";
 import { requireActor } from "./session";
 
 export const pageActor = cache(async () => {
@@ -23,5 +23,11 @@ export async function requireDashboardPage(
   const actor = await pageActor();
   const destination = dashboardPath(actor);
   if (destination !== path) redirect(destination);
+  return actor;
+}
+
+export async function requireJudgingPage() {
+  const actor = await pageActor();
+  if (!hasPermission(actor, "JUDGING")) redirect(dashboardPath(actor));
   return actor;
 }

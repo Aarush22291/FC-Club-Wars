@@ -24,6 +24,7 @@ import {
   isUniqueViolation,
   lockActor,
   lockTeam,
+  lockEvent,
   type Reader,
   type Transaction,
 } from "./access";
@@ -317,6 +318,7 @@ export async function reviewApproval(
 ) {
   requireRole(actor, "ADMIN");
   return getDb().transaction(async (tx) => {
+    await lockEvent(tx, actor);
     const team = await lockTeam(tx, actor, teamId, version);
     const [updated] = await tx
       .update(teams)
@@ -337,6 +339,7 @@ export async function reviewApproval(
 export async function archiveTeam(actor: Me, teamId: string, version: number) {
   requireRole(actor, "ADMIN");
   await getDb().transaction(async (tx) => {
+    await lockEvent(tx, actor);
     const team = await lockTeam(tx, actor, teamId, version);
     await tx
       .update(teams)

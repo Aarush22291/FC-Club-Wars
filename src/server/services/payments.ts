@@ -5,7 +5,7 @@ import type { Me, Payment } from "@/contracts/models";
 import { getDb } from "@/db";
 import { eventSettings, judgeAssignments, payments, teams } from "@/db/schema";
 import { ApiError } from "@/server/http/errors";
-import { requireRole } from "@/server/auth/policy";
+import { hasPermission, requirePermission } from "@/server/auth/policy";
 import {
   deleteObject,
   objectResponse,
@@ -145,7 +145,7 @@ export async function listPayments(
   status?: "PENDING" | "VERIFIED" | "REJECTED",
   page?: ListPage,
 ) {
-  requireRole(actor, "ADMIN");
+  requirePermission(actor, "PAYMENTS");
   const rows = await getDb()
     .select({ payment: payments, name: teams.name })
     .from(payments)
@@ -169,14 +169,20 @@ export async function reviewPayment(
   reason: string | undefined,
   version: number,
 ) {
-  requireRole(actor, "ADMIN");
+  requirePermission(actor, "PAYMENTS");
   return getDb().transaction(async (tx) => {
     const [payment] = await tx
       .select()
       .from(payments)
       .where(eq(payments.id, id));
     if (!payment) throw new ApiError(404, "NOT_FOUND", "Payment not found.");
-    const team = await lockTeam(tx, actor, payment.teamId);
+    const team = await lockTeam(
+      tx,
+      actor,
+      payment.teamId,
+      undefined,
+      "PAYMENTS",
+    );
     const [current] = await tx
       .select()
       .from(payments)
@@ -206,7 +212,7 @@ export async function reviewPayment(
 }
 
 export async function readEvidence(actor: Me, id: string) {
-  requireRole(actor, "ADMIN");
+  requirePermission(actor, "PAYMENTS");
   const [row] = await getDb()
     .select({ key: payments.evidenceKey })
     .from(payments)
@@ -230,7 +236,7 @@ export async function readLogo(actor: Me | undefined, teamId: string) {
       (actor?.role === "REP" && team.representativeId === actor.id)
     )
       return objectResponse(team.logoKey);
-    if (actor?.role === "JUDGE") {
+    if (actor && hasPermission(actor, "JUDGING")) {
       const [assignment] = await getDb()
         .select()
         .from(judgeAssignments)
